@@ -102,3 +102,12 @@ test-controller:
 
 lint-controller:
 	"$(UV)" run --locked --group controller "$(PYTHON)" scripts/controller_tests.py --lint-only $(CONTROLLER_ARGS)
+
+.PHONY: matrix-memory-e2e
+MATRIX_MEMORY_E2E_ARGS ?=
+matrix-memory-e2e:
+	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e.py $(MATRIX_MEMORY_E2E_ARGS)
+
+.PHONY: matrix-memory-e2e-cae
+matrix-memory-e2e-cae:
+	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e_cae.py $(MATRIX_MEMORY_E2E_ARGS)
