@@ -20,6 +20,9 @@ def main():
     parser.add_argument("--generated", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--zig", default="python-zig")
+    parser.add_argument(
+        "--fixture", choices=("csr_backpressure", "matrix_memory_e2e"), default="csr_backpressure"
+    )
     args = parser.parse_args()
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -29,7 +32,7 @@ def main():
     if version != expected:
         parser.error(f"Zig {version} differs from pinned {expected}")
     sources = [
-        ROOT / "firmware/controller" / name for name in ("csr_backpressure.c", "start.S", "link.ld")
+        ROOT / "firmware/controller" / name for name in (f"{args.fixture}.c", "start.S", "link.ld")
     ]
     elf = output / "firmware.elf"
     binary = output / "firmware.bin"

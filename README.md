@@ -81,6 +81,48 @@ identifies the earlier SoC source revision. New runs are recorded separately.
 The existing small MAC pipeline remains available through
 `./scripts/workspace.sh mac-test`.
 
+## Ibex Matrix and HBM regression
+
+The Ibex firmware regression copies
+GEMM inputs from the F2 HBM model into banked SRAM, runs an INT8 matrix
+multiplication, and stores the results back to HBM. The host checks all 64
+results. A second run corrupts one expected value and checks that the simulator
+reports the mismatch and exits with an error.
+
+The regression uses two RTL stacks. The [Matrix top level](https://github.com/SiliconBadgers/rtl/pull/40)
+builds on the [Matrix v1 command format](https://github.com/SiliconBadgers/rtl/pull/37).
+The [memory unit and F2 HBM path](https://github.com/SiliconBadgers/rtl/pull/41)
+build on the [SRAM arbiter](https://github.com/SiliconBadgers/rtl/pull/35).
+
+From the SoC checkout, run `make deps` to fetch the pinned Ibex source. Use the
+[setup guide](SETUP.md) for uv and the firmware toolchain, including
+`llvm-objdump`. To assemble the tested RTL inputs in a fresh sibling checkout:
+
+```sh
+RTL_ROOT=../rtl-matrix-memory-e2e
+git clone https://github.com/SiliconBadgers/rtl.git "$RTL_ROOT"
+git -C "$RTL_ROOT" fetch origin refs/pull/41/head refs/pull/40/head
+git -C "$RTL_ROOT" switch -c matrix-memory-test 295a57e6c7be827e5d06aaadb0e7cb5de150e5c0
+git -C "$RTL_ROOT" restore --source=406abb285d1325dba1f37f5d919b25cbd53a3fe7 \
+  --staged --worktree -- rtl/compute/Matrix_Unit rtl/control
+git -C "$RTL_ROOT" commit -m "Combine Matrix and memory RTL for the SoC regression"
+```
+
+Prepare the vendor model and run the test from the same shell:
+
+```sh
+make -C "$RTL_ROOT" prepare-f2-hbm F2_HBM_ARGS='--vivado /path/to/Vivado/2024.2'
+make matrix-memory-e2e-cae MATRIX_MEMORY_E2E_ARGS="--rtl-root $RTL_ROOT --host YOUR_NETID@best-linux.cae.wisc.edu"
+```
+
+The first command stages the pinned AWS F2 resources and the Vivado 2024.2
+simulation models in the RTL worktree's `third_party/` directory. The CAE
+target builds the firmware and registers locally, runs both cases on one CAE
+host with VCS `Y-2026.03_Full64`, and copies the logs and summaries into
+`build/matrix_memory_e2e/cae/`. The CAE account needs working SSH authentication
+and `rsync`. To run on a licensed Linux host with the version loaded, use
+`make matrix-memory-e2e MATRIX_MEMORY_E2E_ARGS="--rtl-root $RTL_ROOT"`.
+
 [Shared architecture](https://github.com/SiliconBadgers/architecture/blob/main/docs/accelerator-diagram.md)
 · [Current teams](https://github.com/SiliconBadgers/planning/blob/main/docs/team-start.md)
 · [Contributing](CONTRIBUTING.md)
