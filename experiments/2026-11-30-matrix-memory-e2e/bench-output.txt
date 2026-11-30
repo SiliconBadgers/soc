@@ -1,0 +1,2 @@
+RESULT matrix_memory_e2e memory_commands=3 matrix_commands=1 memory_progress=6 matrix_progress=3 tlc_writes=6 tlc_reads=4 mu_writes=4 mu_reads=2 results=64 PASS
+MATRIX_MEMORY_E2E_MISMATCH address=0000030c0 lane=15 expected=ffffff83 actual=ffffff82
