@@ -1,0 +1,23 @@
+experiments/2026-11-30-matrix-memory-e2e/bench-output.txt
+  s_59b4d00a09e544::t_8fb6feb952e45f 1-2
+README.md
+  s_59b4d00a09e544::t_8fb6feb952e45f 86,92-111
+experiments/2026-11-30-matrix-memory-e2e/summary.json
+  s_59b4d00a09e544::t_8fb6feb952e45f 1-395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bdd39d3517a977e594bd587850f8a91207bf4b66",
+  "prompts": {},
+  "sessions": {
+    "s_59b4d00a09e544": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d5d-d50f-7751-a0fd-040805c863a0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
