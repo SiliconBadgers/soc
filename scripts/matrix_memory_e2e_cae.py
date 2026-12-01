@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--components", action="store_true", help="Also run the RTL unit suites")
     parser.add_argument("--cae-uv", type=Path, help="Stage this Linux x86-64 uv binary for Matrix")
     parser.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1, help="Concurrent suites")
-    parser.add_argument("--mnist-fixture", type=Path, help="Add an MNIST case from this fixture")
+    parser.add_argument("--mnist-fixture", type=Path, help="Add the MNIST MLP regression cases")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=int, default=900, help="seconds per VCS build or run")
     args = parser.parse_args()
@@ -102,6 +102,10 @@ def main():
                 raise ValueError(f"Unexpected CAE scratch path {scratch!r}")
             destination = output.resolve() / Path(scratch).name
             destination.mkdir(parents=True)
+            if args.mnist_fixture:
+                inputs.mkdir()
+                fixture = inputs / "mnist-fixture"
+                shutil.copy2(args.mnist_fixture, fixture)
             subprocess.run(
                 [
                     sys.executable,
@@ -114,6 +118,7 @@ def main():
                     "--out",
                     destination / "preparation",
                     *suite_args,
+                    *(["--mnist-fixture", fixture] if args.mnist_fixture else []),
                 ],
                 check=True,
             )
@@ -124,7 +129,6 @@ def main():
             deps.mkdir(exist_ok=True)
             stage_checkout(ROOT / ".deps/ibex", deps / "ibex")
             if args.mnist_fixture:
-                shutil.copy2(args.mnist_fixture, inputs / "mnist-fixture")
                 suite_args += ["--mnist-fixture", "../inputs/mnist-fixture"]
             shutil.move(inputs, snapshot / "inputs")
             if args.cae_uv:

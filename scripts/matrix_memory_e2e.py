@@ -21,6 +21,10 @@ RESULT = "RESULT matrix_memory_e2e "
 MISMATCH = "MATRIX_MEMORY_E2E_MISMATCH"
 ACCELERATOR_RESULT = "RESULT accelerator_e2e "
 ACCELERATOR_MISMATCH = "ACCELERATOR_E2E_MISMATCH"
+MNIST_MISMATCH = "MNIST_MLP_MISMATCH"
+MNIST_SAMPLES = 16
+MNIST_CLASSES = 10
+MNIST_WORDS = 4896
 EXPECTED_COUNTS = {
     "memory_commands": 3,
     "matrix_commands": 1,
@@ -46,6 +50,22 @@ CLASSIFIER_COUNTS = {
     "results": 128,
     "predictions": 8,
     "resets": 0,
+}
+MNIST_COUNTS = {
+    "memory_commands": 29,
+    "matrix_commands": 24,
+    "vector_commands": 44,
+    "memory_progress": 58,
+    "matrix_progress": 72,
+    "vector_progress": 88,
+    "tlc_writes": 328,
+    "tlc_reads": 32,
+    "mu_writes": 32,
+    "mu_reads": 296,
+    "results": 512,
+    "predictions": MNIST_SAMPLES,
+    "resets": 0,
+    "matrix_elements": 672,
 }
 FAULT_QUEUES = {"matrix_fault": 1, "vector_fault": 2, "memory_fault": 0, "hbm_fault": 0}
 
@@ -160,7 +180,7 @@ def main():
     parser.add_argument("--suite", choices=("matrix", "accelerator"), default="matrix")
     parser.add_argument("--rtl-root", type=Path, default=ROOT / ".deps/controller_rtl")
     parser.add_argument("--rtl-revision", help="Require a clean RTL checkout at this commit")
-    parser.add_argument("--mnist-fixture", type=Path, help="Add an MNIST case from this fixture")
+    parser.add_argument("--mnist-fixture", type=Path, help="Add the MNIST MLP regression cases")
     parser.add_argument("--inputs", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=float, default=1200, help="Seconds per VCS invocation")
@@ -204,20 +224,24 @@ def main():
                 (name, [f"+scenario={name}"], marker + f"case={name} ", fault_counts(name, queue))
                 for name, queue in FAULT_QUEUES.items()
             ],
-            ("corrupt_golden", ["+scenario=classifier", "+corrupt_expected=1"], marker, None),
+            ("corrupt_golden", ["+scenario=classifier", "+corrupt_expected=1"], mismatch, None),
         ]
     else:
         cases = [
             ("positive", [], marker, EXPECTED_COUNTS),
-            ("corrupt_golden", ["+corrupt_expected=1"], marker, None),
+            ("corrupt_golden", ["+corrupt_expected=1"], mismatch, None),
         ]
     if args.mnist_fixture:
-        cases.append(
+        mnist_flags = ["+scenario=mnist_mlp", f"+mnist_fixture={args.mnist_fixture.resolve()}"]
+        cases.extend(
             (
-                "mnist_classifier",
-                ["+scenario=classifier", f"+mnist_fixture={args.mnist_fixture.resolve()}"],
-                marker + "case=classifier ",
-                CLASSIFIER_COUNTS,
+                ("mnist_classifier", mnist_flags, marker + "case=mnist_mlp ", MNIST_COUNTS),
+                (
+                    "mnist_corrupt_golden",
+                    [*mnist_flags, "+corrupt_expected=1"],
+                    f"{MNIST_MISMATCH} tensor=logits",
+                    None,
+                ),
             )
         )
     out = (args.out or ROOT / f"build/{fixture}").resolve()
@@ -278,15 +302,22 @@ def main():
         if args.mnist_fixture:
             fixture_data = args.mnist_fixture.read_bytes()
             words = fixture_data.split()
-            if len(words) != 120 or any(
-                not re.fullmatch(rb"[\da-fA-F]{8}", word) for word in words
+            if len(words) != MNIST_WORDS or any(
+                not re.fullmatch(rb"[0-9a-fA-F]{8}", word) for word in words
             ):
-                raise ValueError("MNIST fixture must contain 120 eight-digit hex words")
-            labels = [int(word, 16) for word in words[-16:-8]]
-            predictions = [int(word, 16) for word in words[-8:]]
-            mnist_correct = sum(label == predicted for label, predicted in zip(labels, predictions))
+                raise ValueError(
+                    f"MNIST MLP fixture must contain {MNIST_WORDS} eight-digit hex words"
+                )
+            classes = [int(word, 16) for word in words[-2 * MNIST_SAMPLES :]]
+            if any(value >= MNIST_CLASSES for value in classes):
+                raise ValueError("MNIST labels and reference classes must be digits 0 through 9")
+            labels, predictions = classes[:MNIST_SAMPLES], classes[MNIST_SAMPLES:]
+            mnist_correct = sum(
+                label == predicted for label, predicted in zip(labels, predictions, strict=True)
+            )
             report["mnist_fixture_sha256"] = hashlib.sha256(fixture_data).hexdigest()
             report["mnist_expected_correct"] = mnist_correct
+            report["mnist_samples"] = MNIST_SAMPLES
         if args.rtl_revision or not args.prepare_only:
             report["rtl_revision"], report["rtl_dirty"] = controller_dependency(
                 rtl_root, args.rtl_revision
@@ -464,16 +495,17 @@ def main():
             exit_code = entry["exit_code"]
             try:
                 if expected is None:
-                    entry["expected_failure"] = mismatch
-                    if not 0 < exit_code < 124 or mismatch not in content or marker in content:
+                    entry["expected_failure"] = case_marker
+                    if not 0 < exit_code < 124 or case_marker not in content or marker in content:
                         raise ValueError(
                             "Expected a failing exit with the golden mismatch diagnostic"
                         )
                 else:
                     if exit_code:
                         raise ValueError(f"Simulator exited {exit_code}")
+                    case_mismatch = MNIST_MISMATCH if name == "mnist_classifier" else mismatch
                     entry["observed_counts"] = positive_counts(
-                        content, case_marker, mismatch, expected
+                        content, case_marker, case_mismatch, expected
                     )
                     if name == "axi_classifier":
                         matches = re.findall(
@@ -506,11 +538,12 @@ def main():
                         entry["axi_host"] = counts
                     if name == "mnist_classifier":
                         matches = re.findall(
-                            r"^MNIST_RESULT correct=(\d+) samples=8$", content, re.M
+                            rf"^MNIST_RESULT correct=(\d+) samples={MNIST_SAMPLES}$", content, re.M
                         )
                         if len(matches) != 1 or int(matches[0]) != mnist_correct:
                             raise ValueError(
-                                f"Expected one MNIST_RESULT line with {mnist_correct}/8 correct"
+                                f"Expected one MNIST_RESULT line with "
+                                f"{mnist_correct}/{MNIST_SAMPLES} correct"
                             )
                         entry["mnist_correct"] = int(matches[0])
                 entry["status"] = "PASS"
