@@ -28,6 +28,14 @@ and simulator exit codes. The corrupt-oracle case must produce its designated
 mismatch and a failing simulator exit. For local licensed Linux, load the pinned
 VCS version and use `make accelerator-e2e` with the same RTL root.
 
+Use `make accelerator-regression-cae` to run the system suite and its companion
+Matrix, Vector, queue, Memory, and HBM regressions in one invocation. This target
+accepts the same `ACCELERATOR_E2E_ARGS`. If the CAE host needs uv, pass
+`--cae-uv /path/to/linux-x86_64/uv` to stage the local executable. Add
+`--rtl-revision COMMIT` to require a clean checkout of that revision. The
+aggregate writes per-suite exits, summaries, and logs under
+`build/accelerator_regression/cae/`.
+
 ## What the bench checks
 
 | Path | Observable result |
