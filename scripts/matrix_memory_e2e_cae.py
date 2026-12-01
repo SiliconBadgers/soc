@@ -55,7 +55,9 @@ def main():
         parser.error("--mnist-fixture requires an existing file and --suite accelerator")
     if args.components and args.suite != "accelerator":
         parser.error("--components requires --suite accelerator")
-    if args.cae_uv and (not args.components or not os.access(args.cae_uv, os.X_OK)):
+    if args.cae_uv and (
+        not args.components or not args.cae_uv.is_file() or not os.access(args.cae_uv, os.X_OK)
+    ):
         parser.error("--cae-uv requires an executable uv binary and --components")
     rtl = args.rtl_root.resolve()
     suite_name = "accelerator_e2e" if args.suite == "accelerator" else "matrix_memory_e2e"
@@ -140,7 +142,12 @@ def main():
                 if args.components
                 else "scripts/matrix_memory_e2e.py"
             )
-            system = ["--prepared", "--inputs", "../inputs", *suite_args]
+            system = [
+                "--prepared",
+                "--inputs",
+                "../inputs",
+                *(suite_args[2:] if args.components else suite_args),
+            ]
             arguments = ["--rtl-root", "../rtl", "--out", "../results", "--timeout", args.timeout]
             command = (
                 "set -eo pipefail\n"
