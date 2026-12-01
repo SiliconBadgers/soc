@@ -18,7 +18,8 @@ module accelerator_e2e_tb;
     VectorFault,
     MemoryFault,
     HbmFault,
-    OddInt4
+    OddInt4,
+    MnistMlp
   } scenario_t;
   typedef logic [COMMAND_WIDTH-1:0] command_t;
 
@@ -107,8 +108,10 @@ module accelerator_e2e_tb;
 
   `include "odd_int4_fixture.svh"
 
+  `include "mnist_fixture.svh"
+
   function automatic bit numeric_case();
-    return scenario inside {Classifier, OddInt4};
+    return scenario inside {Classifier, OddInt4, MnistMlp};
   endfunction
 
   function automatic command_t transfer_record(
@@ -153,6 +156,7 @@ module accelerator_e2e_tb;
 
   function automatic command_t expected_record(input int queue, input int index);
     case (scenario)
+      MnistMlp: return mnist_expected_record(queue, index);
       MatrixFault: return matrix_record(0, 0, 0);
       VectorFault: return vector_record(255, SRAM_A, SRAM_ZERO, SRAM_RESULT, 0, 0);
       MemoryFault: return transfer_record(0, HBM_A, SRAM_A, 0);
@@ -195,6 +199,7 @@ module accelerator_e2e_tb;
 
   function automatic int expected_commands(input int queue);
     if (!numeric_case()) return int'(queue == failed_queue);
+    if (scenario == MnistMlp) return mnist_expected_commands(queue);
     case (queue)
       MEMORY_QUEUE: return 6;
       MATRIX_QUEUE: return 1;
@@ -206,6 +211,10 @@ module accelerator_e2e_tb;
   // Check dependencies at first offer, including cycles where the engine stalls.
   // The progress totals come from unit outputs.
   task automatic check_dependencies(input int queue, input int index);
+    if (scenario == MnistMlp) begin
+      check_mnist_dependencies(queue, index);
+      return;
+    end
     case (queue)
       MEMORY_QUEUE:
       if (index == 5 && (progress[MATRIX_QUEUE] < 3 || progress[VECTOR_QUEUE] < 4))
@@ -222,6 +231,16 @@ module accelerator_e2e_tb;
       default: $fatal(1, "Unknown queue %0d", queue);
     endcase
   endtask
+
+  function automatic int unsigned expected_progress(input int queue);
+    if (scenario == MnistMlp) return mnist_expected_progress(queue);
+    case (queue)
+      MEMORY_QUEUE: return 12;
+      MATRIX_QUEUE: return 3;
+      VECTOR_QUEUE: return 4;
+      default: return 0;
+    endcase
+  endfunction
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -255,10 +274,17 @@ module accelerator_e2e_tb;
           if (issue_ready[queue]) commands[queue] <= commands[queue] + 1;
         end
       end
-      if (done && (!numeric_case() || engine_idle !== '1 ||
-                   progress[MEMORY_QUEUE] != 12 || progress[MATRIX_QUEUE] != 3 ||
-                   progress[VECTOR_QUEUE] != 4 || u_hbm.mu_hbm_writes != WORDS_PER_ROW)) begin
-        $fatal(1, "Controller finished before all commands drained and results reached HBM");
+      if (done) begin
+        int unsigned output_words = scenario == MnistMlp ? MNIST_HBM_WRITES : WORDS_PER_ROW;
+        if (!numeric_case() || engine_idle !== '1 || u_hbm.mu_hbm_writes != output_words) begin
+          $fatal(1, "Controller finished before all commands drained and results reached HBM");
+        end
+        foreach (progress[queue]) begin
+          if (progress[queue] != expected_progress(queue)) begin
+            $fatal(1, "Controller finished with incomplete progress in queue %0d: %0d", queue,
+                   progress[queue]);
+          end
+        end
       end
     end
   end
@@ -307,24 +333,25 @@ module accelerator_e2e_tb;
     end
   endtask
 
-  `include "mnist_fixture.svh"
-
   task automatic seed_hbm();
+    if (scenario == MnistMlp) begin
+      seed_mnist_hbm();
+      return;
+    end
     if (numeric_case()) begin
       hbm_word_t features, weights;
       if (scenario == OddInt4) begin
         features = odd_a_word();
         weights  = odd_b_word();
       end else begin
-        features = mnist_active ? mnist_features() : features_word();
-        weights  = mnist_active ? mnist_weights() : weights_word();
+        features = features_word();
+        weights  = weights_word();
       end
       for (int word_idx = 0; word_idx < WORDS_PER_ROW; word_idx++) begin
         u_hbm.hbm_write(HBM_A + 34'(word_idx * HBM_WORD_BYTES), word_idx == 0 ? features : '0);
         u_hbm.hbm_write(HBM_ZERO + 34'(word_idx * HBM_WORD_BYTES), '0);
         u_hbm.hbm_write(HBM_BIAS + 34'(word_idx * HBM_WORD_BYTES),
-                        scenario == OddInt4 ? odd_bias_word(word_idx
-                        ) : (mnist_active ? mnist_bias_word(word_idx) : bias_word(word_idx)));
+                        scenario == OddInt4 ? odd_bias_word(word_idx) : bias_word(word_idx));
         u_hbm.hbm_write(HBM_C + 34'(word_idx * HBM_WORD_BYTES), matrix_output_seed(word_idx));
       end
       u_hbm.hbm_write(HBM_B, weights);
@@ -338,10 +365,13 @@ module accelerator_e2e_tb;
 
   task automatic check_output();
     int logits[ROWS][COLS];
+    if (scenario == MnistMlp) begin
+      check_mnist_output();
+      return;
+    end
     for (int word_idx = 0; word_idx < WORDS_PER_ROW; word_idx++) begin
-      hbm_word_t actual, expected_mnist;
+      hbm_word_t actual;
       u_hbm.hbm_read(HBM_RESULT + 34'(word_idx * HBM_WORD_BYTES), actual);
-      if (mnist_active && word_idx < C_WORDS) expected_mnist = mnist_logits_word(word_idx);
       for (int lane = 0; lane < LOGITS_PER_WORD; lane++) begin
         int idx = word_idx * LOGITS_PER_WORD + lane;
         logic [31:0] expected;
@@ -350,8 +380,7 @@ module accelerator_e2e_tb;
         end else if (scenario != Classifier) begin
           expected = 32'ha5a5_a5a5;
         end else if (idx < ROWS * COLS) begin
-          expected = mnist_active ? expected_mnist[32*lane+:32] :
-            reference_logit(idx / COLS, idx % COLS);
+          expected = reference_logit(idx / COLS, idx % COLS);
           logits[idx/COLS][idx%COLS] = int'(actual[32*lane+:32]);
           if (corrupt_expected != 0 && idx == 0) expected ^= 1;
         end else begin
@@ -364,19 +393,16 @@ module accelerator_e2e_tb;
       end
     end
     if (scenario == Classifier) begin
-      int correct = 0;
       for (int sample = 0; sample < ROWS; sample ++) begin
         int prediction = 0;
-        int golden_class = mnist_active ? mnist_class(sample) : expected_class(sample);
+        int golden_class = expected_class(sample);
         for (int c = 1; c < COLS; c++) begin
           if (logits[sample][c] > logits[sample][prediction]) prediction = c;
         end
         if (prediction != golden_class) begin
           $fatal(1, "Sample %0d: expected class %0d, got %0d", sample, golden_class, prediction);
         end
-        if (mnist_active && prediction == mnist_label(sample)) correct++;
       end
-      if (mnist_active) $display("MNIST_RESULT correct=%0d samples=%0d", correct, ROWS);
     end
   endtask
 
@@ -387,9 +413,9 @@ module accelerator_e2e_tb;
     check_csr('h008, 3);
     check_csr('h010, SUCCESS_RESULT);
     check_csr('h014, 1);
-    check_csr('h020, 12);
-    check_csr('h024, 3);
-    check_csr('h028, 4);
+    check_csr('h020, expected_progress(MEMORY_QUEUE));
+    check_csr('h024, expected_progress(MATRIX_QUEUE));
+    check_csr('h028, expected_progress(VECTOR_QUEUE));
     check_csr('h02c, 'h707);
     check_csr('h040, 3);
     host_write('h014, 1);
@@ -456,7 +482,7 @@ module accelerator_e2e_tb;
   initial begin
     string firmware_path;
     int unsigned image_words;
-    int unsigned expected_hbm_reads, expected_hbm_writes, expected_host_writes;
+    int unsigned expected_hbm_reads, expected_hbm_writes, expected_host_writes, expected_host_reads;
     if (!$value$plusargs("scenario=%s", scenario_name)) scenario_name = "classifier";
     case (scenario_name)
       "classifier":   scenario = Classifier;
@@ -473,12 +499,13 @@ module accelerator_e2e_tb;
       "memory_fault": scenario = MemoryFault;
       "hbm_fault":    scenario = HbmFault;
       "odd_int4":     scenario = OddInt4;
+      "mnist_mlp":    scenario = MnistMlp;
       default:        $fatal(1, "Unknown accelerator scenario %s", scenario_name);
     endcase
     failed_queue = scenario == MatrixFault ? MATRIX_QUEUE :
                    scenario == VectorFault ? VECTOR_QUEUE : MEMORY_QUEUE;
     if (!$value$plusargs("corrupt_expected=%d", corrupt_expected)) corrupt_expected = 0;
-    load_mnist_fixture();
+    if (scenario == MnistMlp) read_mnist_mlp_fixture();
     if (!$value$plusargs(
         "firmware=%s", firmware_path
       ) || !$value$plusargs(
@@ -500,7 +527,7 @@ module accelerator_e2e_tb;
     check_csr('h000, 1);
     start_job();
     if (reset_restart) restart_during_vector();
-    for (int cycle = 0; cycle < 30000; cycle++) begin
+    for (int cycle = 0; cycle < (scenario == MnistMlp ? 200000 : 30000); cycle++) begin
       @(negedge clk);
       if (done === 1'b1 || fault === 1'b1) break;
     end
@@ -527,12 +554,20 @@ module accelerator_e2e_tb;
           )
         );
     end
-    if (numeric_case()) expected_hbm_reads = 4 * WORDS_PER_ROW + 1;
-    else expected_hbm_reads = int'(scenario == HbmFault);
-    expected_hbm_writes  = numeric_case() ? WORDS_PER_ROW : 0;
-    expected_host_writes = WORDS_PER_ROW + expected_hbm_reads;
+    if (scenario == MnistMlp) begin
+      expected_hbm_reads   = MNIST_HBM_READS;
+      expected_hbm_writes  = MNIST_HBM_WRITES;
+      expected_host_writes = MNIST_HOST_WRITES;
+      expected_host_reads  = MNIST_HBM_WRITES;
+    end else begin
+      if (numeric_case()) expected_hbm_reads = 4 * WORDS_PER_ROW + 1;
+      else expected_hbm_reads = int'(scenario == HbmFault);
+      expected_hbm_writes  = numeric_case() ? WORDS_PER_ROW : 0;
+      expected_host_writes = WORDS_PER_ROW + expected_hbm_reads;
+      expected_host_reads  = WORDS_PER_ROW;
+    end
     if (reset_restart) expected_hbm_reads *= 2;
-    if (u_hbm.tlc_writes != expected_host_writes || u_hbm.tlc_reads != WORDS_PER_ROW ||
+    if (u_hbm.tlc_writes != expected_host_writes || u_hbm.tlc_reads != expected_host_reads ||
         u_hbm.mu_hbm_writes != expected_hbm_writes ||
         u_hbm.mu_hbm_reads != expected_hbm_reads) begin
       $fatal(1, "HBM counts differed: host writes/reads=%0d/%0d device writes/reads=%0d/%0d",
@@ -546,15 +581,26 @@ module accelerator_e2e_tb;
                axi_reads, axi_aw_first, axi_w_first, axi_errors);
     end
     if (numeric_case()) begin
+      int predictions = 0;
+      int matrix_elements = ROWS * COLS;
+      case (scenario)
+        Classifier: predictions = ROWS;
+        OddInt4: matrix_elements = ODD_ROWS * ODD_COLS;
+        MnistMlp: begin
+          predictions = MNIST_SAMPLES;
+          matrix_elements = MNIST_MATRIX_ELEMENTS;
+        end
+        default: $fatal(1, "Unknown numeric scenario %0d", scenario);
+      endcase
       $display({"RESULT accelerator_e2e case=%s memory_commands=%0d matrix_commands=%0d ",
                 "vector_commands=%0d memory_progress=%0d matrix_progress=%0d vector_progress=%0d ",
-                "tlc_writes=%0d tlc_reads=%0d mu_writes=%0d mu_reads=%0d results=128 ",
+                "tlc_writes=%0d tlc_reads=%0d mu_writes=%0d mu_reads=%0d results=%0d ",
                 "predictions=%0d resets=%0d matrix_elements=%0d PASS"}, scenario_name,
                  commands[MEMORY_QUEUE], commands[MATRIX_QUEUE], commands[VECTOR_QUEUE],
                  progress[MEMORY_QUEUE], progress[MATRIX_QUEUE], progress[VECTOR_QUEUE],
                  u_hbm.tlc_writes, u_hbm.tlc_reads, u_hbm.mu_hbm_writes, u_hbm.mu_hbm_reads,
-                 scenario == Classifier ? ROWS : 0, reset_restart,
-                 scenario == OddInt4 ? ODD_ROWS * ODD_COLS : ROWS * COLS);
+                 expected_host_reads * LOGITS_PER_WORD, predictions, reset_restart,
+                 matrix_elements);
     end else begin
       $display({"RESULT accelerator_e2e case=%s fault_queue=%0d memory_commands=%0d ",
                 "matrix_commands=%0d vector_commands=%0d memory_progress=%0d matrix_progress=%0d ",
