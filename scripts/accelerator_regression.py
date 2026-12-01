@@ -61,17 +61,22 @@ def main():
                 out / "matrix",
             ],
         ),
-        (
-            "vector_isa",
-            rtl,
-            [
-                "env",
-                f"SIMD_ISA_OUT={out / 'vector_isa'}",
-                f"SIMD_ISA_TIMEOUT={timeout}",
-                "bash",
-                "tb/compute/Vector_Unit/run_isa_tests.sh",
-            ],
-        ),
+        *[
+            (
+                name,
+                rtl,
+                [
+                    "env",
+                    f"SIMD_ISA_OUT={out / name}",
+                    f"SIMD_ISA_TIMEOUT={timeout}",
+                    f"SIMD_ISA_LANES={lanes}",
+                    f"SIMD_ISA_SEED={seed}",
+                    "bash",
+                    "tb/compute/Vector_Unit/run_isa_tests.sh",
+                ],
+            )
+            for name, lanes, seed in (("vector_isa", 4, ""), ("vector_isa_seed7", 8, "7"))
+        ],
         (
             "vector_directed",
             rtl,
@@ -159,7 +164,7 @@ def main():
         )
         report["exit_code"] = status
         (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
-        print(f"{name}: exit {code}; {log}", flush=True)
+        print(f"{name} exited {code}. See {log}", flush=True)
     return status
 
 
