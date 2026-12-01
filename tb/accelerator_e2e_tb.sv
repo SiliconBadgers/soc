@@ -275,7 +275,8 @@ module accelerator_e2e_tb;
         end
       end
       if (done) begin
-        int unsigned output_words = scenario == MnistMlp ? MNIST_HBM_WRITES : WORDS_PER_ROW;
+        int unsigned output_words;
+        output_words = scenario == MnistMlp ? MNIST_HBM_WRITES : WORDS_PER_ROW;
         if (!numeric_case() || engine_idle !== '1 || u_hbm.mu_hbm_writes != output_words) begin
           $fatal(1, "Controller finished before all commands drained and results reached HBM");
         end
