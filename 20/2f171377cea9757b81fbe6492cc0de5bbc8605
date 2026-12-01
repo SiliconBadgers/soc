@@ -1,0 +1,30 @@
+tb/accelerator_axi_host.svh
+  s_1c7b0c4c3c9d38::t_d06e2950cab29a 15-16
+  s_1c7b0c4c3c9d38::t_c13af63d6caf15 1-14,17-177
+scripts/matrix_memory_e2e.py
+  s_1c7b0c4c3c9d38::t_d06e2950cab29a 478-506
+  s_1c7b0c4c3c9d38::t_c13af63d6caf15 186-190,354
+  s_1c7b0c4c3c9d38::t_e541dfac8388ce 185
+tb/accelerator_e2e_tb.sv
+  s_1c7b0c4c3c9d38::t_c13af63d6caf15 60-63,265-273,460-463,489,538-540
+  s_1c7b0c4c3c9d38::t_d06e2950cab29a 541-542
+  s_1c7b0c4c3c9d38::t_96f7f1bad81a3b 58,543-544,571-572
+docs/integration/accelerator.md
+  s_1c7b0c4c3c9d38::t_a286955cca137a 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "202f171377cea9757b81fbe6492cc0de5bbc8605",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
