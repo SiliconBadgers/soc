@@ -1,0 +1,40 @@
+rtl/accelerator_datapath.sv
+  s_1c7b0c4c3c9d38::t_55fe29237e2540 50,54,153,156,176
+  s_1c7b0c4c3c9d38::t_3ed0cae7216fdd 1-4,7,29,44-49,51-53,55-71,75,95-97,100,129-130,151,177-178,222-224,241-247
+  s_1c7b0c4c3c9d38::t_397b97355f66f1 5-6,8-28,30-43,72-74,76-94,98-99,101-128,154-155,157-158,162,165-175,179-221,225-240
+  s_1c7b0c4c3c9d38::t_490f29fea841f0 134-150
+  s_1c7b0c4c3c9d38::t_4821a45123655a 131-133,152,159-161,163-164
+rtl/vector_dispatch.sv
+  s_1c7b0c4c3c9d38::t_490f29fea841f0 4-16,82-112
+  s_1c7b0c4c3c9d38::t_17eb0496589ab5 1-3,17-81
+rtl/accelerator_system.sv
+  s_1c7b0c4c3c9d38::t_32d524e1b95d56 38-40,47,83-87,89-100
+  s_1c7b0c4c3c9d38::t_397b97355f66f1 3-6,8-21,23-36,50-53,55-74,78-79,81-82,88,101-115
+  s_1c7b0c4c3c9d38::t_3ed0cae7216fdd 1-2,7,22,37,41-46,48-49,54,75-77,80,116-117
+scripts/mnist_fixture.py
+  s_1c7b0c4c3c9d38::t_f35e8244c65c73 1-84,86-91
+  s_1c7b0c4c3c9d38::t_8f32527b88df41 85
+scripts/check_vector_rom.py
+  s_1c7b0c4c3c9d38::t_490f29fea841f0 39-42
+  s_1c7b0c4c3c9d38::t_1d6af2a753eeff 1-38,43-48
+firmware/vector/dispatch.S
+  s_1c7b0c4c3c9d38::t_4a44e5f74b053b 1-25
+tb/mnist_fixture.svh
+  s_1c7b0c4c3c9d38::t_aec1416ed91c36 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3eb22fbdf5fff69034c49904a9bb33c897208e3",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
