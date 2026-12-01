@@ -487,6 +487,13 @@ module accelerator_e2e_tb;
       @(negedge clk);
       if (done === 1'b1 || fault === 1'b1) break;
     end
+    if (!done && !fault) begin
+      $fatal(1, {"No completion or fault for %s. Commands=%0d/%0d/%0d progress=%0d/%0d/%0d ",
+                 "issue valid/ready=%b/%b idle=%b HBM reads/writes=%0d/%0d"}, scenario_name,
+             commands[MEMORY_QUEUE], commands[MATRIX_QUEUE], commands[VECTOR_QUEUE],
+             progress[MEMORY_QUEUE], progress[MATRIX_QUEUE], progress[VECTOR_QUEUE], issue_valid,
+             issue_ready, engine_idle, u_hbm.mu_hbm_reads, u_hbm.mu_hbm_writes);
+    end
     if (numeric_case()) check_completion();
     else check_fault();
     check_output();
