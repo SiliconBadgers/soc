@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--suite", choices=("matrix", "accelerator"), default="matrix")
     parser.add_argument("--components", action="store_true", help="Also run the RTL unit suites")
     parser.add_argument("--cae-uv", type=Path, help="Stage this Linux x86-64 uv binary for Matrix")
+    parser.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1, help="Concurrent suites")
     parser.add_argument("--mnist-fixture", type=Path, help="Add an MNIST case from this fixture")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=int, default=900, help="seconds per VCS build or run")
@@ -55,6 +56,8 @@ def main():
         parser.error("--mnist-fixture requires an existing file and --suite accelerator")
     if args.components and args.suite != "accelerator":
         parser.error("--components requires --suite accelerator")
+    if args.jobs != 1 and not args.components:
+        parser.error("--jobs requires --components")
     if args.cae_uv and (
         not args.components or not args.cae_uv.is_file() or not os.access(args.cae_uv, os.X_OK)
     ):
@@ -149,6 +152,8 @@ def main():
                 *(suite_args[2:] if args.components else suite_args),
             ]
             arguments = ["--rtl-root", "../rtl", "--out", "../results", "--timeout", args.timeout]
+            if args.components:
+                arguments.extend(["--jobs", args.jobs])
             command = (
                 "set -eo pipefail\n"
                 "export LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-} LIBRARY_PATH=${LIBRARY_PATH:-}\n"

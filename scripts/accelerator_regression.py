@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from matrix_memory_e2e import ROOT, digest, git
@@ -18,6 +19,7 @@ def main():
     parser.add_argument("--rtl-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--timeout", type=int, required=True)
+    parser.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("system_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.timeout <= 0:
@@ -134,11 +136,12 @@ def main():
         "vcs_launcher": os.environ.get("VCS_LAUNCHER"),
         "matrix_uv": os.environ.get("UV", "uv"),
         "driver_sha256": digest(Path(__file__)),
-        "suites": [],
+        "jobs": args.jobs,
+        "suites_planned": len(suites),
         "coverage": "Not measured",
     }
-    status = 0
-    for name, directory, command in suites:
+
+    def run_suite(name, directory, command):
         command = list(map(str, command))
         log = out / f"{name}.driver.log"
         started = time.monotonic()
@@ -150,21 +153,27 @@ def main():
             except OSError as error:
                 print(error, file=stream)
                 code = 127
-        status = status or (128 - code if code < 0 else code)
-        report["suites"].append(
-            {
-                "name": name,
-                "cwd": str(directory),
-                "command": command,
-                "exit_code": code,
-                "elapsed_seconds": time.monotonic() - started,
-                "driver_log": log.name,
-                "results_directory": name,
-            }
-        )
-        report["exit_code"] = status
-        (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
         print(f"{name} exited {code}. See {log}", flush=True)
+        return {
+            "name": name,
+            "cwd": str(directory),
+            "command": command,
+            "exit_code": code,
+            "elapsed_seconds": time.monotonic() - started,
+            "driver_log": log.name,
+            "results_directory": name,
+        }
+
+    completed = {}
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        running = {pool.submit(run_suite, *suite): index for index, suite in enumerate(suites)}
+        for future in as_completed(running):
+            completed[running[future]] = future.result()
+            report["suites"] = [completed[index] for index in sorted(completed)]
+            code = next((suite["exit_code"] for suite in report["suites"] if suite["exit_code"]), 0)
+            status = 128 - code if code < 0 else code
+            report["exit_code"] = status
+            (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     return status
 
 
