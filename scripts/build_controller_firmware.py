@@ -21,7 +21,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--zig", default="python-zig")
     parser.add_argument(
-        "--fixture", choices=("csr_backpressure", "matrix_memory_e2e"), default="csr_backpressure"
+        "--fixture",
+        choices=("csr_backpressure", "matrix_memory_e2e", "accelerator_e2e"),
+        default="csr_backpressure",
     )
     args = parser.parse_args()
     output = args.out.resolve()

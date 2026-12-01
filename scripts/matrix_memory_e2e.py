@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run the Ibex, Matrix, SRAM and F2 HBM end-to-end regression."""
+"""Run the Ibex accelerator regression or the earlier Matrix and HBM fixture."""
 
 import argparse
 import hashlib
@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOP = "matrix_memory_e2e_tb"
 RESULT = "RESULT matrix_memory_e2e "
 MISMATCH = "MATRIX_MEMORY_E2E_MISMATCH"
+ACCELERATOR_RESULT = "RESULT accelerator_e2e "
+ACCELERATOR_MISMATCH = "ACCELERATOR_E2E_MISMATCH"
 EXPECTED_COUNTS = {
     "memory_commands": 3,
     "matrix_commands": 1,
@@ -30,6 +32,22 @@ EXPECTED_COUNTS = {
     "mu_reads": 2,
     "results": 64,
 }
+CLASSIFIER_COUNTS = {
+    "memory_commands": 6,
+    "matrix_commands": 1,
+    "vector_commands": 2,
+    "memory_progress": 12,
+    "matrix_progress": 3,
+    "vector_progress": 4,
+    "tlc_writes": 41,
+    "tlc_reads": 8,
+    "mu_writes": 8,
+    "mu_reads": 33,
+    "results": 128,
+    "predictions": 8,
+    "resets": 0,
+}
+FAULT_QUEUES = {"matrix_fault": 1, "vector_fault": 2, "memory_fault": 0, "hbm_fault": 0}
 
 
 def digest(path):
@@ -42,7 +60,7 @@ def verify_files(directory, files):
             raise ValueError(f"Prepared input changed: {directory / name}; rerun --prepare-only")
 
 
-def verify_inputs(generated, firmware, pins):
+def verify_inputs(generated, firmware, pins, fixture):
     registers = json.loads((generated / "manifest.json").read_text())
     image = json.loads((firmware / "manifest.json").read_text())
     if (
@@ -57,7 +75,7 @@ def verify_inputs(generated, firmware, pins):
         image["compiler"] != f"Zig {pins['tools']['ziglang']}"
         or image["entry_address"] != 128
         or image["generated_manifest_sha256"] != digest(generated / "manifest.json")
-        or "firmware/controller/matrix_memory_e2e.c" not in image["sources"]
+        or f"firmware/controller/{fixture}.c" not in image["sources"]
     ):
         raise ValueError("Prepared firmware differs from the end-to-end fixture configuration")
     verify_files(generated, registers["files"])
@@ -74,21 +92,47 @@ def hbm_model(rtl_root):
         sys.path.pop(0)
 
 
-def positive_counts(content):
-    lines = [line for line in content.splitlines() if line.startswith(RESULT)]
-    if len(lines) != 1 or not lines[0].endswith(" PASS") or MISMATCH in content:
+def source_list(rtl_root, filelist):
+    return [
+        rtl_root / line
+        for line in map(str.strip, filelist.read_text().splitlines())
+        if line and not line.startswith("//")
+    ]
+
+
+def positive_counts(content, marker, mismatch, expected):
+    lines = [line for line in content.splitlines() if line.startswith(marker)]
+    if len(lines) != 1 or not lines[0].endswith(" PASS") or mismatch in content:
         raise ValueError("Expected one passing end-to-end RESULT line")
     counts = {key: int(value) for key, value in re.findall(r"(\w+)=(\d+)", lines[0])}
-    for key, expected in EXPECTED_COUNTS.items():
-        if counts.get(key) != expected:
-            raise ValueError(f"{key}: expected {expected}, observed {counts.get(key)}")
+    for key, value in expected.items():
+        if counts.get(key) != value:
+            raise ValueError(f"{key}: expected {value}, observed {counts.get(key)}")
     return counts
+
+
+def fault_counts(name, queue):
+    read_error = int(name == "hbm_fault")
+    return {
+        "fault_queue": queue,
+        "memory_commands": int(queue == 0),
+        "matrix_commands": int(queue == 1),
+        "vector_commands": int(queue == 2),
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8 + read_error,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": read_error,
+        "results": 128,
+    }
 
 
 def write_summary(out, report):
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     lines = [
-        "# Ibex Matrix and HBM end-to-end regression",
+        f"# {report['title']}",
         "",
         f"Status: {report['status']}. Coverage: {report['coverage']}.",
         "",
@@ -113,24 +157,80 @@ def main():
     modes.add_argument(
         "--prepared", action="store_true", help="Use existing CSR and firmware files"
     )
+    parser.add_argument("--suite", choices=("matrix", "accelerator"), default="matrix")
     parser.add_argument("--rtl-root", type=Path, default=ROOT / ".deps/controller_rtl")
-    parser.add_argument("--inputs", type=Path, default=ROOT / "build/matrix_memory_e2e-inputs")
-    parser.add_argument("--out", type=Path, default=ROOT / "build/matrix_memory_e2e")
+    parser.add_argument("--rtl-revision", help="Require a clean RTL checkout at this commit")
+    parser.add_argument("--mnist-fixture", type=Path, help="Add an MNIST case from this fixture")
+    parser.add_argument("--inputs", type=Path)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=float, default=1200, help="Seconds per VCS invocation")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
-    out = args.out.resolve()
-    generated = args.inputs.resolve() / "generated"
-    firmware = args.inputs.resolve() / "firmware"
+    full = args.suite == "accelerator"
+    if args.mnist_fixture and not full:
+        parser.error("--mnist-fixture requires --suite accelerator")
+    fixture = "accelerator_e2e" if full else "matrix_memory_e2e"
+    top = f"{fixture}_tb" if full else TOP
+    marker = ACCELERATOR_RESULT if full else RESULT
+    mismatch = ACCELERATOR_MISMATCH if full else MISMATCH
+    if full:
+        cases = [
+            (
+                "classifier",
+                ["+scenario=classifier"],
+                marker + "case=classifier ",
+                CLASSIFIER_COUNTS,
+            ),
+            (
+                "reset_restart",
+                ["+scenario=reset_restart"],
+                marker + "case=reset_restart ",
+                {**CLASSIFIER_COUNTS, "mu_reads": 66, "resets": 1},
+            ),
+            (
+                "odd_int4",
+                ["+scenario=odd_int4"],
+                marker + "case=odd_int4 ",
+                {**CLASSIFIER_COUNTS, "predictions": 0, "matrix_elements": 15},
+            ),
+            *[
+                (name, [f"+scenario={name}"], marker + f"case={name} ", fault_counts(name, queue))
+                for name, queue in FAULT_QUEUES.items()
+            ],
+            ("corrupt_golden", ["+scenario=classifier", "+corrupt_expected=1"], marker, None),
+        ]
+    else:
+        cases = [
+            ("positive", [], marker, EXPECTED_COUNTS),
+            ("corrupt_golden", ["+corrupt_expected=1"], marker, None),
+        ]
+    if args.mnist_fixture:
+        cases.append(
+            (
+                "mnist_classifier",
+                ["+scenario=classifier", f"+mnist_fixture={args.mnist_fixture.resolve()}"],
+                marker + "case=classifier ",
+                CLASSIFIER_COUNTS,
+            )
+        )
+    out = (args.out or ROOT / f"build/{fixture}").resolve()
+    inputs = (args.inputs or ROOT / f"build/{fixture}-inputs").resolve()
+    generated = inputs / "generated"
+    firmware = inputs / "firmware"
     rtl_root = args.rtl_root.resolve()
     out.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     report = {
         "checks": [],
+        "title": (
+            "Ibex accelerator end-to-end regression"
+            if full
+            else "Ibex Matrix and HBM end-to-end regression"
+        ),
         "coverage": "Not measured",
         "seed": "deterministic",
-        "tests_planned": 0 if args.prepare_only else 2,
+        "tests_planned": 0 if args.prepare_only else len(cases),
         "simulations_started": 0,
     }
 
@@ -169,6 +269,22 @@ def main():
         pins = json.loads((ROOT / "dependencies.json").read_text())
         report["soc_revision"] = git(ROOT, "rev-parse", "HEAD")
         report["soc_dirty"] = bool(git(ROOT, "status", "--porcelain"))
+        if args.mnist_fixture:
+            fixture_data = args.mnist_fixture.read_bytes()
+            words = fixture_data.split()
+            if len(words) != 120 or any(
+                not re.fullmatch(rb"[\da-fA-F]{8}", word) for word in words
+            ):
+                raise ValueError("MNIST fixture must contain 120 eight-digit hex words")
+            labels = [int(word, 16) for word in words[-16:-8]]
+            predictions = [int(word, 16) for word in words[-8:]]
+            mnist_correct = sum(label == predicted for label, predicted in zip(labels, predictions))
+            report["mnist_fixture_sha256"] = hashlib.sha256(fixture_data).hexdigest()
+            report["mnist_expected_correct"] = mnist_correct
+        if args.rtl_revision or not args.prepare_only:
+            report["rtl_revision"], report["rtl_dirty"] = controller_dependency(
+                rtl_root, args.rtl_revision
+            )
         if not args.prepared:
             steps = [
                 (
@@ -189,7 +305,7 @@ def main():
                     "--out",
                     firmware,
                     "--fixture",
-                    "matrix_memory_e2e",
+                    fixture,
                 ),
             ]
             for name, *command in steps:
@@ -197,13 +313,12 @@ def main():
                 if entry["exit_code"]:
                     code = entry["exit_code"]
                     return code
-        registers, image = verify_inputs(generated, firmware, pins)
+        registers, image = verify_inputs(generated, firmware, pins, fixture)
         report.update(generated=registers, firmware=image)
         if args.prepare_only:
             code = 0
             return code
 
-        report["rtl_revision"], report["rtl_dirty"] = controller_dependency(rtl_root)
         ibex_sources, includes, defines = core_sources("ibex", pins["repositories"])
         report["ibex_revision"] = pins["repositories"]["ibex"]["revision"]
         hbm = hbm_model(rtl_root)
@@ -214,15 +329,30 @@ def main():
         if not memory_files:
             raise ValueError("Missing F2 HBM configuration .mem files")
         matrix_list = rtl_root / "rtl/compute/Matrix_Unit/bpu_sa_array.f"
-        matrix_sources = [
-            rtl_root / line
-            for line in map(str.strip, matrix_list.read_text().splitlines())
-            if line and not line.startswith("//")
-        ]
+        vector_dir = rtl_root / "rtl/compute/Vector_Unit"
+        filelists = [matrix_list]
+        compute_sources = source_list(rtl_root, matrix_list)
+        datapath_sources = [ROOT / "tb/matrix_memory_datapath.sv"]
+        supporting_sources = []
+        if full:
+            vector_list = vector_dir / "vec_simd.f"
+            filelists.append(vector_list)
+            compute_sources += [*source_list(rtl_root, vector_list), vector_dir / "vector_unit.sv"]
+            datapath_sources = [
+                ROOT / "rtl/vector_dispatch.sv",
+                ROOT / "rtl/accelerator_datapath.sv",
+                ROOT / "rtl/accelerator_system.sv",
+            ]
+            includes.append(ROOT / "tb")
+            supporting_sources = [
+                ROOT / "tb/mnist_fixture.svh",
+                ROOT / "tb/odd_int4_fixture.svh",
+                ROOT / "firmware/vector/dispatch.S",
+            ]
         sources = [
             *ibex_sources,
             *hbm.source_list("path")[:-1],
-            *matrix_sources,
+            *compute_sources,
             *[
                 generated / name
                 for name in (
@@ -254,21 +384,23 @@ def main():
             ],
             ROOT / "tb/matrix_memory_case_pkg.sv",
             ROOT / "tb/matrix_memory_hbm.sv",
-            ROOT / "tb/matrix_memory_datapath.sv",
-            ROOT / f"tb/{TOP}.sv",
+            *datapath_sources,
+            ROOT / f"tb/{top}.sv",
         ]
         report["source_sha256"] = {
             str(path): digest(path)
             for path in [
                 *sources,
                 *memory_files,
-                matrix_list,
+                *filelists,
+                *supporting_sources,
                 Path(__file__),
                 rtl_root / "scripts/vcs.py",
                 rtl_root / "scripts/run_with_timeout.py",
                 rtl_root / "scripts/hbm_path.py",
                 rtl_root / "scripts/f2_hbm.py",
                 ROOT / "scripts/controller_tests.py",
+                ROOT / "scripts/matrix_memory_e2e_cae.py",
                 ROOT / "dependencies.json",
             ]
         }
@@ -290,7 +422,7 @@ def main():
                 *vcs,
                 "compile",
                 "-top",
-                TOP,
+                top,
                 *hbm.vendor_flags(),
                 *[f"+incdir+{path}" for path in includes],
                 *[f"+define+{item}" for item in defines],
@@ -304,7 +436,7 @@ def main():
         if code:
             return code
 
-        for name, flags in (("positive", []), ("corrupt_golden", ["+corrupt_expected=1"])):
+        for name, flags, case_marker, expected in cases:
             directory = out / name
             directory.mkdir(exist_ok=True)
             for path in memory_files:
@@ -324,16 +456,27 @@ def main():
             )
             exit_code = entry["exit_code"]
             try:
-                if flags:
-                    entry["expected_failure"] = MISMATCH
-                    if not 0 < exit_code < 124 or MISMATCH not in content or RESULT in content:
+                if expected is None:
+                    entry["expected_failure"] = mismatch
+                    if not 0 < exit_code < 124 or mismatch not in content or marker in content:
                         raise ValueError(
                             "Expected a failing exit with the golden mismatch diagnostic"
                         )
                 else:
                     if exit_code:
                         raise ValueError(f"Simulator exited {exit_code}")
-                    entry["observed_counts"] = positive_counts(content)
+                    entry["observed_counts"] = positive_counts(
+                        content, case_marker, mismatch, expected
+                    )
+                    if name == "mnist_classifier":
+                        matches = re.findall(
+                            r"^MNIST_RESULT correct=(\d+) samples=8$", content, re.M
+                        )
+                        if len(matches) != 1 or int(matches[0]) != mnist_correct:
+                            raise ValueError(
+                                f"Expected one MNIST_RESULT line with {mnist_correct}/8 correct"
+                            )
+                        entry["mnist_correct"] = int(matches[0])
                 entry["status"] = "PASS"
             except ValueError as error:
                 entry.update(status="FAIL", error=str(error))

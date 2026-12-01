@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the Ibex firmware locally and run the matrix/HBM system test on CAE."""
+"""Prepare Ibex firmware locally and run the selected end-to-end suite on CAE."""
 
 import argparse
 import json
@@ -39,32 +39,40 @@ def stage_checkout(source, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl-root", required=True, type=Path)
+    parser.add_argument("--rtl-revision", help="Require a clean RTL checkout at this commit")
     parser.add_argument("--host", default=os.environ.get("RTL_CAE_HOST"))
-    parser.add_argument("--out", type=Path, default=ROOT / "build/matrix_memory_e2e/cae")
+    parser.add_argument("--control-socket", type=Path, help="Reuse an existing SSH master")
+    parser.add_argument("--suite", choices=("matrix", "accelerator"), default="matrix")
+    parser.add_argument("--components", action="store_true", help="Also run the RTL unit suites")
+    parser.add_argument("--cae-uv", type=Path, help="Stage this Linux x86-64 uv binary for Matrix")
+    parser.add_argument("--mnist-fixture", type=Path, help="Add an MNIST case from this fixture")
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=int, default=900, help="seconds per VCS build or run")
     args = parser.parse_args()
     if not args.host or args.host.startswith("-") or args.timeout <= 0:
         parser.error("set --host or RTL_CAE_HOST to your CAE login and use a positive timeout")
+    if args.mnist_fixture and (args.suite != "accelerator" or not args.mnist_fixture.is_file()):
+        parser.error("--mnist-fixture requires an existing file and --suite accelerator")
+    if args.components and args.suite != "accelerator":
+        parser.error("--components requires --suite accelerator")
+    if args.cae_uv and (not args.components or not os.access(args.cae_uv, os.X_OK)):
+        parser.error("--cae-uv requires an executable uv binary and --components")
     rtl = args.rtl_root.resolve()
+    suite_name = "accelerator_e2e" if args.suite == "accelerator" else "matrix_memory_e2e"
+    if args.components:
+        suite_name = "accelerator_regression"
+    output = args.out or ROOT / f"build/{suite_name}/cae"
+    suite_args = ["--suite", args.suite]
+    if args.rtl_revision:
+        suite_args += ["--rtl-revision", args.rtl_revision]
     with tempfile.TemporaryDirectory(prefix="matrix-e2e-") as temp:
         temp = Path(temp)
         snapshot = temp / "src"
         inputs = temp / "inputs"
-        subprocess.run(
-            [sys.executable, RUNNER, "--prepare-only", "--rtl-root", rtl, "--inputs", inputs],
-            check=True,
-        )
-        snapshot.mkdir()
-        stage_checkout(ROOT, snapshot / "soc")
-        stage_checkout(rtl, snapshot / "rtl")
-        deps = snapshot / "soc/.deps"
-        deps.mkdir(exist_ok=True)
-        stage_checkout(ROOT / ".deps/ibex", deps / "ibex")
-        shutil.move(inputs, snapshot / "inputs")
         ssh = [
             "ssh",
             "-S",
-            str(temp / "sock"),
+            str(args.control_socket.resolve() if args.control_socket else temp / "sock"),
             "-o",
             "BatchMode=yes",
             "-o",
@@ -74,7 +82,10 @@ def main():
             "-o",
             "ServerAliveCountMax=3",
         ]
-        subprocess.run([*ssh, "-M", "-fN", args.host], check=True)
+        if args.control_socket:
+            subprocess.run([*ssh, "-O", "check", args.host], check=True)
+        else:
+            subprocess.run([*ssh, "-M", "-fN", args.host], check=True)
         ssh += ["-o", "ControlMaster=no", "-o", "ProxyCommand=false"]
         remote = [*ssh, args.host]
         rsync = ["rsync", "-az", "-e", shlex.join(ssh)]
@@ -84,8 +95,35 @@ def main():
             ).strip()
             if not re.fullmatch(r"/tmp/sb-matrix-e2e\.[A-Za-z0-9]+", scratch):
                 raise ValueError(f"Unexpected CAE scratch path {scratch!r}")
-            destination = args.out.resolve() / Path(scratch).name
+            destination = output.resolve() / Path(scratch).name
             destination.mkdir(parents=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    RUNNER,
+                    "--prepare-only",
+                    "--rtl-root",
+                    rtl,
+                    "--inputs",
+                    inputs,
+                    "--out",
+                    destination / "preparation",
+                    *suite_args,
+                ],
+                check=True,
+            )
+            snapshot.mkdir()
+            stage_checkout(ROOT, snapshot / "soc")
+            stage_checkout(rtl, snapshot / "rtl")
+            deps = snapshot / "soc/.deps"
+            deps.mkdir(exist_ok=True)
+            stage_checkout(ROOT / ".deps/ibex", deps / "ibex")
+            if args.mnist_fixture:
+                shutil.copy2(args.mnist_fixture, inputs / "mnist-fixture")
+                suite_args += ["--mnist-fixture", "../inputs/mnist-fixture"]
+            shutil.move(inputs, snapshot / "inputs")
+            if args.cae_uv:
+                shutil.copy2(args.cae_uv, snapshot / "uv")
             address = f"{args.host}:{scratch}"
             print(f"Staging sources in {address}", flush=True)
             subprocess.run([*rsync, f"{snapshot}/", f"{address}/"], check=True)
@@ -97,15 +135,32 @@ def main():
                 input=b"\0".join(os.fsencode(file) for file in files) + b"\0",
                 check=True,
             )
+            driver = (
+                "scripts/accelerator_regression.py"
+                if args.components
+                else "scripts/matrix_memory_e2e.py"
+            )
+            system = ["--prepared", "--inputs", "../inputs", *suite_args]
+            arguments = ["--rtl-root", "../rtl", "--out", "../results", "--timeout", args.timeout]
             command = (
                 "set -eo pipefail\n"
                 "export LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-} LIBRARY_PATH=${LIBRARY_PATH:-}\n"
                 "if [ -f /etc/profile.d/modules.sh ]; then . /etc/profile.d/modules.sh; fi\n"
                 "module load synopsys/vcs-mx/2026.03\n"
                 "export VCS_LAUNCHER=synopsys-run\n"
+                "hostname\n"
                 f"cd {scratch}/soc\n"
-                "python3 -u scripts/matrix_memory_e2e.py --prepared --rtl-root ../rtl "
-                f"--inputs ../inputs --out ../results --timeout {args.timeout}"
+                + (f"export UV={scratch}/uv\n" if args.cae_uv else "")
+                + shlex.join(
+                    [
+                        "python3",
+                        "-u",
+                        driver,
+                        *map(str, arguments),
+                        *(["--"] if args.components else []),
+                        *system,
+                    ]
+                )
             )
             with (destination / "driver.log").open("w") as log:
                 status = subprocess.run(
@@ -124,6 +179,8 @@ def main():
                     "--include=*.log",
                     "--include=*.json",
                     "--include=*.md",
+                    "--include=*.elapsed",
+                    "--include=vectors.txt",
                     "--exclude=*",
                     f"{address}/results/",
                     f"{destination}/",
@@ -145,7 +202,8 @@ def main():
             print(f"CAE results: {destination}", flush=True)
             return status or retrieval
         finally:
-            subprocess.run([*ssh, "-O", "exit", args.host], check=False)
+            if not args.control_socket:
+                subprocess.run([*ssh, "-O", "exit", args.host], check=False)
 
 
 if __name__ == "__main__":
