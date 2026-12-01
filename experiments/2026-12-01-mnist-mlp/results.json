@@ -1,0 +1,278 @@
+{
+  "model": {
+    "network": [
+      196,
+      32,
+      10
+    ],
+    "activation": "ReLU",
+    "seed": 2026,
+    "epochs": 28,
+    "training_images": 60000,
+    "heldout_images": 10000,
+    "heldout_correct": 9645,
+    "batch_image_indices": [
+      3,
+      2,
+      1,
+      18,
+      4,
+      8,
+      11,
+      0,
+      61,
+      7,
+      5,
+      6,
+      9,
+      10,
+      12,
+      13
+    ],
+    "expected_classes": [
+      0,
+      1,
+      2,
+      8,
+      4,
+      6,
+      6,
+      7,
+      8,
+      9,
+      1,
+      4,
+      9,
+      0,
+      9,
+      0
+    ],
+    "labels": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      4,
+      9,
+      0,
+      9,
+      0
+    ],
+    "batch_correct": 14,
+    "negative_preactivations": 194,
+    "positive_preactivations": 310,
+    "fixture_sha256": "0a133cea930ed44429ae06125e3e3165a7d1d0b63409f815ddfe589e008f8cab"
+  },
+  "simulator": "VCS Y-2026.03_Full64",
+  "soc_revision": "f3eb39180f8a292c63ce3906ca9906a8b1c2e68a",
+  "rtl_revision": "b3607164fd2920228a4a3c380daf2c9b1e29c44d",
+  "elapsed_seconds": 360.9031700990017,
+  "relu": {
+    "negative_zeroed": 194,
+    "positive_preserved": 310,
+    "zeros": 8
+  },
+  "regression": [
+    {
+      "name": "classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 8,
+        "resets": 0,
+        "matrix_elements": 64
+      }
+    },
+    {
+      "name": "axi_classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 8,
+        "resets": 0,
+        "matrix_elements": 64
+      }
+    },
+    {
+      "name": "reset_restart",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 66,
+        "results": 128,
+        "predictions": 8,
+        "resets": 1,
+        "matrix_elements": 64
+      }
+    },
+    {
+      "name": "odd_int4",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 15
+      }
+    },
+    {
+      "name": "matrix_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "fault_queue": 1,
+        "memory_commands": 0,
+        "matrix_commands": 1,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "vector_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "fault_queue": 2,
+        "memory_commands": 0,
+        "matrix_commands": 0,
+        "vector_commands": 1,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "memory_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "fault_queue": 0,
+        "memory_commands": 1,
+        "matrix_commands": 0,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "hbm_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "fault_queue": 0,
+        "memory_commands": 1,
+        "matrix_commands": 0,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 9,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 1,
+        "results": 128
+      }
+    },
+    {
+      "name": "corrupt_golden",
+      "status": "PASS",
+      "exit_code": 3,
+      "expected_failure": "ACCELERATOR_E2E_MISMATCH"
+    },
+    {
+      "name": "mnist_classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed_counts": {
+        "memory_commands": 31,
+        "matrix_commands": 24,
+        "vector_commands": 44,
+        "memory_progress": 62,
+        "matrix_progress": 72,
+        "vector_progress": 88,
+        "tlc_writes": 392,
+        "tlc_reads": 32,
+        "mu_writes": 32,
+        "mu_reads": 392,
+        "results": 512,
+        "predictions": 16,
+        "resets": 0,
+        "matrix_elements": 672
+      },
+      "mnist_correct": 14
+    },
+    {
+      "name": "mnist_corrupt_golden",
+      "status": "PASS",
+      "exit_code": 3,
+      "expected_failure": "MNIST_MLP_MISMATCH tensor=logits"
+    }
+  ]
+}
