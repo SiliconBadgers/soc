@@ -1,0 +1,19 @@
+tb/mnist_fixture.svh
+  s_1c7b0c4c3c9d38::t_8874c97588bacb 309-319,321-325,327-334,337-341,347
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "54f72359230ca94ac2c896fd17a216434288cb90",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
