@@ -49,6 +49,9 @@ module accelerator_e2e_tb;
   logic [27:0] mu_waddr, mu_araddr;
   hbm_word_t mu_wdata, mu_rdata;
 
+  `include "accelerator_axi_host.svh"
+
+  // The AXI case reaches the same native host port through the production bridge.
   accelerator_system #(
     .PayloadWidth(COMMAND_WIDTH),
     .CounterWidth(COUNTER_WIDTH)
@@ -569,5 +572,4 @@ module accelerator_e2e_tb;
     $fatal(1, "Accelerator end-to-end test timed out");
   end
 
-  `include "accelerator_axi_host.svh"
 endmodule
