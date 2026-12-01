@@ -1,0 +1,21 @@
+firmware/controller/accelerator_e2e.c
+  s_1c7b0c4c3c9d38::t_06a099ba87e309 156,161,164,168,173-177,225,228,230-237,264-265,287
+  s_1c7b0c4c3c9d38::t_0eb2c85561b134 159,259
+  s_1c7b0c4c3c9d38::t_6d01db2899d2e3 32,131-155,157-158,160,162-163,165-167,169-172,178-224,226-227,229,238-258,260-263,266-286,288-293,300-303,327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14d584357c49a1cca87f2b23915af92733a2684b",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
