@@ -1,0 +1,168 @@
+#include "controller_regs.h"
+
+_Static_assert(CONTROLLER_PAYLOAD_WIDTH == 512, "Commands use 16 payload words");
+_Static_assert(CONTROLLER_COUNTER_WIDTH == 32, "Commands use 32-bit waits");
+
+enum {
+    CONTROLLER_BASE = 0x40000000u,
+    COMMAND_WORDS = CONTROLLER_PAYLOAD_WIDTH / 32,
+    HBM_A = 0x1000,
+    HBM_B = 0x2000,
+    HBM_C = 0x3000,
+    HBM_ZERO = 0x4000,
+    HBM_BIAS = 0x5000,
+    HBM_RESULT = 0x6000,
+    SRAM_A = 0x0000,
+    SRAM_B = 0x0200,
+    SRAM_C = 0x0400,
+    SRAM_A_RAW = 0x0600,
+    SRAM_ZERO = 0x0800,
+    SRAM_BIAS = 0x0a00,
+    SRAM_RESULT = 0x0c00,
+    ROW_BYTES = 512,
+    INPUTS = 8,
+    CLASSES = 8,
+    SAMPLES = 8,
+    CLASSIFIER = 0,
+    MATRIX_FAULT = 1,
+    VECTOR_FAULT = 2,
+    MEMORY_FAULT = 3,
+    HBM_FAULT = 4,
+    ODD_INT4 = 5,
+    ODD_M = 5,
+    ODD_N = 3,
+    ODD_K = 7,
+    INPUT_LOADS_COMPLETE = 10,
+    COPY_COMPLETE = 2,
+    GEMM_COMPLETE = 3,
+    BIAS_COMPLETE = 4,
+    STORE_COMPLETE = 12,
+    WAIT_ALL_QUEUES = 7,
+    RESULT_SUCCESS = 0x600dc0deu,
+};
+
+#define TRANSFER_WORDS(store, hbm, sram, length, matrix_wait, vector_wait)        \
+    [0] = (uint32_t)(matrix_wait) << 2,                                         \
+    [1] = ((uint32_t)(matrix_wait) >> 30) | ((uint32_t)(vector_wait) << 2),        \
+    [2] = ((uint32_t)(vector_wait) >> 30) | ((uint32_t)(store) << 2) |            \
+          ((uint32_t)(hbm) << 3),                                               \
+    [3] = (uint32_t)((uint64_t)(hbm) >> 29) | ((uint32_t)(sram) << 5),            \
+    [4] = ((uint32_t)(sram) >> 27) | ((uint32_t)(length) << 5),                   \
+    [5] = (uint32_t)(length) >> 27
+
+#define GEMM_WORDS(m, memory_wait, vector_wait)                                 \
+    [0] = 0x101, [1] = (memory_wait), [2] = (vector_wait),                       \
+    [3] = SRAM_A, [4] = SRAM_B, [5] = SRAM_C,                                   \
+    [8] = (m) | (CLASSES << 16), [9] = INPUTS | (1u << 18) | (1u << 19)
+
+#define VECTOR_WORDS(op, a, b, dst, memory_wait, matrix_wait, instr)          \
+    [0] = ((uint32_t)(memory_wait) << 2) | 2u,                                \
+    [1] = ((uint32_t)(memory_wait) >> 30) | ((uint32_t)(matrix_wait) << 2),   \
+    [2] = ((uint32_t)(matrix_wait) >> 30) | ((uint32_t)(op) << 2) |           \
+          ((uint32_t)(a) << 10),                                              \
+    [3] = ((uint32_t)(a) >> 22) | ((uint32_t)(b) << 10),                      \
+    [4] = ((uint32_t)(b) >> 22) | ((uint32_t)(dst) << 10),                    \
+    [5] = ((uint32_t)(dst) >> 22) | ((uint32_t)(instr) << 11),                \
+    [6] = (uint32_t)(instr) >> 21
+
+static const uint32_t loads[][COMMAND_WORDS] = {
+    {TRANSFER_WORDS(0, HBM_A, SRAM_A_RAW, ROW_BYTES, 0, 0)},
+    {TRANSFER_WORDS(0, HBM_ZERO, SRAM_ZERO, ROW_BYTES, 0, 0)},
+    {TRANSFER_WORDS(0, HBM_B, SRAM_B, INPUTS * CLASSES, 0, 0)},
+    {TRANSFER_WORDS(0, HBM_BIAS, SRAM_BIAS, ROW_BYTES, 0, 0)},
+    {TRANSFER_WORDS(0, HBM_C, SRAM_C, ROW_BYTES, 0, 0)},
+};
+static const uint32_t copy_a[COMMAND_WORDS] = {
+    VECTOR_WORDS(1, SRAM_A_RAW, SRAM_ZERO, SRAM_A, 4, 0, 0),
+};
+static const uint32_t gemm[COMMAND_WORDS] = {
+    GEMM_WORDS(SAMPLES, INPUT_LOADS_COMPLETE, COPY_COMPLETE),
+};
+static const uint32_t add_bias[COMMAND_WORDS] = {
+    VECTOR_WORDS(1, SRAM_C, SRAM_BIAS, SRAM_RESULT, INPUT_LOADS_COMPLETE, GEMM_COMPLETE, 0),
+};
+static const uint32_t store_logits[COMMAND_WORDS] = {
+    TRANSFER_WORDS(1, HBM_RESULT, SRAM_RESULT, ROW_BYTES, GEMM_COMPLETE, BIAS_COMPLETE),
+};
+
+static const uint32_t packed_weights[COMMAND_WORDS] = {
+    TRANSFER_WORDS(0, HBM_B, SRAM_B, (ODD_K * CLASSES + 1) / 2, 0, 0),
+};
+static const uint32_t odd_gemm[COMMAND_WORDS] = {
+    [0] = 0x101, [1] = INPUT_LOADS_COMPLETE, [2] = COPY_COMPLETE,
+    [3] = SRAM_A, [4] = SRAM_B, [5] = SRAM_C,
+    [8] = ODD_M | (ODD_N << 16),
+    [9] = ODD_K | (1u << 18) | (1u << 19) | (1u << 20) | (1u << 22),
+};
+
+enum { SUB_I32 = (1u << 29) | (10u << 22) | (3u << 18) | (1u << 8) };
+static const uint32_t sub_bias[COMMAND_WORDS] = {
+    VECTOR_WORDS(2, SRAM_C, SRAM_BIAS, SRAM_RESULT, INPUT_LOADS_COMPLETE, GEMM_COMPLETE, SUB_I32),
+};
+
+static const uint32_t invalid_matrix[COMMAND_WORDS] = {GEMM_WORDS(0, 0, 0)};
+static const uint32_t invalid_vector[COMMAND_WORDS] = {
+    VECTOR_WORDS(255, SRAM_A, SRAM_ZERO, SRAM_RESULT, 0, 0, 0),
+};
+static const uint32_t invalid_memory[COMMAND_WORDS] = {
+    TRANSFER_WORDS(0, HBM_A, SRAM_A, 0, 0, 0),
+};
+
+static void submit(uint32_t queue, uint32_t first_wait, uint32_t second_wait,
+                   const uint32_t *record)
+{
+    const uint32_t base = CONTROLLER_BASE + queue;
+    const uint32_t second_wait_offset =
+        CONTROLLER_QUEUE_0_DEPENDENCY_1_OFFSET - CONTROLLER_QUEUE_0_DEPENDENCY_0_OFFSET;
+    const uint32_t payload_offset =
+        CONTROLLER_QUEUE_0_PAYLOAD_0_OFFSET - CONTROLLER_QUEUE_0_DEPENDENCY_0_OFFSET;
+    const uint32_t commit_offset =
+        CONTROLLER_QUEUE_0_COMMIT_OFFSET - CONTROLLER_QUEUE_0_DEPENDENCY_0_OFFSET;
+
+    controller_write32(base, 0, first_wait);
+    controller_write32(base, second_wait_offset, second_wait);
+    for (unsigned word = 0; word < COMMAND_WORDS; ++word) {
+        controller_write32(base, payload_offset + word * 4, record[word]);
+    }
+    controller_write32(base, commit_offset, 1);
+}
+
+int main(void)
+{
+    const uint32_t memory = CONTROLLER_QUEUE_0_DEPENDENCY_0_OFFSET;
+    const uint32_t matrix = CONTROLLER_QUEUE_1_DEPENDENCY_0_OFFSET;
+    const uint32_t vector = CONTROLLER_QUEUE_2_DEPENDENCY_0_OFFSET;
+    uint32_t scenario = controller_read32(CONTROLLER_BASE, CONTROLLER_JOB_ARG_OFFSET);
+    if (scenario != CLASSIFIER && scenario != ODD_INT4) {
+        switch (scenario) {
+        case MATRIX_FAULT: submit(matrix, 0, 0, invalid_matrix); break;
+        case VECTOR_FAULT: submit(vector, 0, 0, invalid_vector); break;
+        case MEMORY_FAULT: submit(memory, 0, 0, invalid_memory); break;
+        case HBM_FAULT: submit(memory, 0, 0, loads[0]); break;
+        }
+        for (;;) {
+        }
+    }
+
+    // Submit dependent heads before their producers so the hardware queues
+    // hold them until the required milestones become visible.
+    submit(vector, 4, 0, copy_a);
+    submit(matrix, INPUT_LOADS_COMPLETE, COPY_COMPLETE,
+           scenario == ODD_INT4 ? odd_gemm : gemm);
+    submit(vector, INPUT_LOADS_COMPLETE, GEMM_COMPLETE,
+           scenario == ODD_INT4 ? sub_bias : add_bias);
+    for (unsigned i = 0; i < sizeof loads / sizeof loads[0]; ++i) {
+        submit(memory, 0, 0, scenario == ODD_INT4 && i == 2 ? packed_weights : loads[i]);
+    }
+    submit(memory, GEMM_COMPLETE, BIAS_COMPLETE, store_logits);
+
+    controller_write32(CONTROLLER_BASE, CONTROLLER_WAIT_TARGET_0_OFFSET, STORE_COMPLETE);
+    controller_write32(CONTROLLER_BASE, CONTROLLER_WAIT_TARGET_1_OFFSET, GEMM_COMPLETE);
+    controller_write32(CONTROLLER_BASE, CONTROLLER_WAIT_TARGET_2_OFFSET, BIAS_COMPLETE);
+    controller_write32(CONTROLLER_BASE, CONTROLLER_WAIT_ARM_OFFSET, WAIT_ALL_QUEUES);
+    while ((controller_read32(CONTROLLER_BASE, CONTROLLER_WAIT_STATUS_OFFSET) & 2u) == 0) {
+    }
+    controller_write32(CONTROLLER_BASE, CONTROLLER_RESULT_OFFSET, RESULT_SUCCESS);
+    controller_write32(CONTROLLER_BASE, CONTROLLER_FINISH_OFFSET, 1);
+    return 0;
+}

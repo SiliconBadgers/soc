@@ -1,0 +1,81 @@
+# Simulate the accelerator
+
+The accelerator bench boots controller firmware on Ibex, submits work through
+all three command queues, and checks the results through the TLC port of the F2
+HBM model. The controller and the local Vector processor are separate RISC-V
+cores. The host loads the controller image through its register interface. The
+Vector processor boots a small dispatch ROM and issues row operations against
+the shared banked SRAM.
+
+## Run on CAE
+
+Use the SoC and RTL `codex/full-accelerator` checkouts together. The SoC checkout
+provides the controller, firmware, and system bench. The RTL checkout provides
+the engines, shared SRAM, HBM controller, and vendor model setup. From the SoC
+checkout, with the [firmware toolchain](../../SETUP.md) installed:
+
+```sh
+RTL_ROOT=../SiliconBadgers-rtl-full
+make deps
+make -C "$RTL_ROOT" prepare-f2-hbm F2_HBM_ARGS='--vivado /path/to/Vivado/2024.2'
+make accelerator-e2e-cae ACCELERATOR_E2E_ARGS="--rtl-root $RTL_ROOT --host YOUR_NETID@best-linux.cae.wisc.edu"
+```
+
+The CAE driver stages sources, builds, runs, and retrieves logs through one SSH
+ControlMaster. Each run gets a directory under `build/accelerator_e2e/cae/`.
+Read `summary.json` for source hashes, tool versions, commands, observed counts,
+and simulator exit codes. The corrupt-oracle case must produce its designated
+mismatch and a failing simulator exit. For local licensed Linux, load the pinned
+VCS version and use `make accelerator-e2e` with the same RTL root.
+
+## What the bench checks
+
+| Path | Observable result |
+| --- | --- |
+| Controller → Memory → SRAM | Firmware issues byte transfers. The bench checks command payloads, HBM transaction counts, and dependency order. |
+| SRAM → Vector → Matrix | The local Vector processor dispatches a row copy implemented with SIMD addition. Matrix waits for the copied inputs and multiplies signed INT8 matrices. |
+| Matrix → Vector → HBM | SIMD adds a signed bias to each output logit. Memory stores the row after Vector signals write visibility. The host checks each logit, class, and padding word through HBM. |
+| Packed INT4 and tails | A 5×3×7 multiply feeds a software-selected SIMD subtraction. Readback checks all 15 active results, 49 inactive tile positions, and 64 padding words. |
+| Reset during a job | The bench resets the system after it accepts the second Vector command, verifies that counters and IRQ clear, and restarts the job from firmware retained in local RAM. |
+| Completion and fault | The host checks progress counters, engine drain, IRQ and acknowledgement. Independent cases exercise malformed commands on each queue and a memory-side HBM response error. |
+
+The [Vector firmware](../../firmware/vector/dispatch.S) reads the operation ID
+from a blocking mailbox at `0x1000`. For operation 1 it issues an `ADD.I32`
+instruction. For operation 2 it reads the instruction at `0x1004`. A store to
+`0x1008` launches the instruction with the queued SRAM operands. Unsupported
+IDs take the fault path at `0x100c`. Run `python3 scripts/check_vector_rom.py`
+with Clang, LLD, and LLVM objcopy to verify the assembled RV32I program against
+the ROM.
+
+The system workload exercises a subset of the SIMD catalogue and Matrix modes.
+The companion RTL repository has separate benches for the SIMD ISA, transpose,
+Matrix numerical profiles, command queues, memory hazards, and HBM
+configurations. Relevant review history includes the [queue
+implementation](https://github.com/SiliconBadgers/rtl/pull/29), [Matrix command
+profile](https://github.com/SiliconBadgers/rtl/pull/37), [Matrix
+top](https://github.com/SiliconBadgers/rtl/pull/40), [Vector
+unit](https://github.com/SiliconBadgers/rtl/pull/39), [memory/HBM
+path](https://github.com/SiliconBadgers/rtl/pull/41), and [Vector transpose
+contract](https://github.com/SiliconBadgers/rtl/issues/42). The earlier
+[Matrix/HBM baseline](https://github.com/SiliconBadgers/soc/pull/15) remains
+available through `make matrix-memory-e2e-cae`.
+
+## Run the MNIST classifier
+
+The optional workload uses the original MNIST training and test IDX archives.
+With NumPy installed, point the generator at a directory containing the four
+compressed archives:
+
+```sh
+python3 scripts/mnist_fixture.py /path/to/MNIST/raw build/mnist/model.hex
+make accelerator-e2e-cae ACCELERATOR_E2E_ARGS="--rtl-root $RTL_ROOT --host YOUR_NETID@best-linux.cae.wisc.edu --mnist-fixture build/mnist/model.hex"
+```
+
+The generator checks the dataset hashes, pools each 28×28 image into eight
+INT8 features, and fits an eight-class linear classifier on the training split
+for digits 0–7. It selects the first held-out example of each class, packs their
+features and the quantized weights, and computes reference INT32 logits and
+argmax classes. Simulation runs the affine layer through Matrix and Vector. The
+host checks all 64 returned logits and derives each prediction from HBM
+readback. Agreement with the software model and accuracy against the digit
+labels are reported separately.
