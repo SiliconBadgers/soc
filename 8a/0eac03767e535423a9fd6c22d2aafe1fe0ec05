@@ -1,0 +1,21 @@
+docs/integration/accelerator.md
+  s_1c7b0c4c3c9d38::t_8fa09e4460d877 75-77,80-81,84-101
+scripts/mnist_fixture.py
+  s_1c7b0c4c3c9d38::t_9aabffca170eae 2,31-38,42-98,101-160,165,168-185,189-192,195-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8a0eac03767e535423a9fd6c22d2aafe1fe0ec05",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
