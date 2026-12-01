@@ -41,6 +41,7 @@ aggregate writes per-suite exits, summaries, and logs under
 | Path | Observable result |
 | --- | --- |
 | Host → AXI4-Lite → controller | The classifier runs with firmware loading, START, status reads, and IRQ acknowledgement through the AXI bridge. The host sends address and data in both orders, stalls write and read responses, and checks errors for a partial CSR write and an unaligned read. |
+| AXI4-Lite host → controller | The classifier also runs through the controller AXI4-Lite bridge. The bench separates write address and data in both orders, stalls read and write responses, and checks rejected accesses. |
 | Controller → Memory → SRAM | Firmware issues byte transfers. The bench checks command payloads, HBM transaction counts, and dependency order. |
 | SRAM → Vector → Matrix | The local Vector processor dispatches a row copy implemented with SIMD addition. Matrix waits for the copied inputs and multiplies signed INT8 matrices. |
 | Matrix → Vector → HBM | SIMD adds a signed bias to each output logit. Memory stores the row after Vector signals write visibility. The host checks each logit, class, and padding word through HBM. |
