@@ -1,0 +1,23 @@
+docs/integration/accelerator.md
+  s_1c7b0c4c3c9d38::t_c40ab97408bf49 44
+experiments/2026-12-01-accelerator/README.md
+  s_1c7b0c4c3c9d38::t_bbc9416d169e5b 1-22
+experiments/2026-12-01-accelerator/results.json
+  s_1c7b0c4c3c9d38::t_7528ddb9e7d599 1-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "357812eff9d8a3ec1a6f9361d274819af76123a3",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
