@@ -72,20 +72,30 @@ available through `make matrix-memory-e2e-cae`.
 
 ## Run the MNIST classifier
 
-The optional workload uses the original MNIST training and test IDX archives.
-With NumPy installed, point the generator at a directory containing the four
-compressed archives:
+The workload classifies all ten digits with two learned dense layers and a
+32-unit ReLU hidden layer. With NumPy installed and the four original compressed
+MNIST IDX files in the same directory, run:
 
 ```sh
-python3 scripts/mnist_fixture.py /path/to/MNIST/raw build/mnist/model.hex
-make accelerator-e2e-cae ACCELERATOR_E2E_ARGS="--rtl-root $RTL_ROOT --host YOUR_NETID@best-linux.cae.wisc.edu --mnist-fixture build/mnist/model.hex"
+OPENBLAS_NUM_THREADS=1 python3 scripts/mnist_fixture.py /path/to/MNIST/raw build/mnist_mlp/model.hex
+make accelerator-e2e-cae ACCELERATOR_E2E_ARGS="--rtl-root $RTL_ROOT --host YOUR_NETID@best-linux.cae.wisc.edu --mnist-fixture build/mnist_mlp/model.hex"
 ```
 
-The generator checks the dataset hashes, pools each 28×28 image into eight
-INT8 features, and fits an eight-class linear classifier on the training split
-for digits 0–7. It selects the first held-out example of each class, packs their
-features and the quantized weights, and computes reference INT32 logits and
-argmax classes. Simulation runs the affine layer through Matrix and Vector. The
-host checks all 64 returned logits and derives each prediction from HBM
-readback. Agreement with the software model and accuracy against the digit
-labels are reported separately.
+The generator checks the dataset hashes, averages each 2×2 pixel patch, and
+converts its intensity to INT8. It trains the 196→32→10 network on all 60,000
+training images with softmax cross-entropy and Adam. Training data also sets the
+weight scales. The generator reports quantized-model accuracy on all 10,000
+test images and selects 16 for RTL simulation: the first example of every digit,
+followed by the first six remaining images in dataset order.
+
+Matrix computes the first affine layer, including its bias through a constant
+input of 127. It rounds the accumulator divided by 1024 to nearest even and
+clamps it to the signed range −127 through 127. Vector applies ReLU to each
+packed byte. Matrix reads these activations from SRAM and accumulates the
+second layer across four hidden tiles. Vector then adds the ten output biases.
+The host selects the digit with the largest signed logit.
+
+The bench reads the hidden layer before and after ReLU and the final logits
+through HBM. It compares them with the generator’s integer inference results,
+including the zero padding in the second class tile. The corrupt-logit case
+changes an expected result and requires a failing simulator exit.
