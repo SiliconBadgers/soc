@@ -306,25 +306,45 @@ task automatic seed_mnist_hbm();
   end
 endtask
 
-task automatic check_mnist_hidden(input string tensor, input logic [31:0] base, input int offset);
+task automatic check_mnist_hidden_byte(input string tensor, input int tile, input int lane,
+                                       input logic [7:0] actual, input logic [7:0] expected);
+  if (actual !== expected) begin
+    $fatal(1, {"MNIST_MLP_MISMATCH tensor=%s tile=%0d byte=%0d ", "expected=%02h actual=%02h"},
+           tensor, tile, lane, expected, actual);
+  end
+endtask
+
+task automatic check_mnist_hidden();
+  int negatives = 0;
+  int positives = 0;
   for (int tile = 0; tile < MNIST_HIDDEN_TILES; tile++) begin
-    hbm_word_t actual, expected;
-    u_hbm.hbm_read(34'(mnist_row_addr(base, tile)), actual);
-    expected = mnist_mlp_word(offset + tile * LOGITS_PER_WORD);
+    hbm_word_t raw, activation, expected_raw, expected_activation;
+    u_hbm.hbm_read(34'(mnist_row_addr(MNIST_RAW_ADDR, tile)), raw);
+    u_hbm.hbm_read(34'(mnist_row_addr(MNIST_ACT_ADDR, tile)), activation);
+    expected_raw = mnist_mlp_word(MNIST_RAW_OFFSET + tile * LOGITS_PER_WORD);
+    expected_activation = mnist_mlp_word(MNIST_ACT_OFFSET + tile * LOGITS_PER_WORD);
     for (int lane = 0; lane < HBM_WORD_BYTES; lane++) begin
-      if (actual[8*lane+:8] !== expected[8*lane+:8]) begin
-        $fatal(1, {"MNIST_MLP_MISMATCH tensor=%s tile=%0d byte=%0d ", "expected=%02h actual=%02h"},
-               tensor, tile, lane, expected[8*lane+:8], actual[8*lane+:8]);
-      end
+      logic signed [7:0] preactivation = raw[8*lane+:8];
+      logic [7:0] activated = activation[8*lane+:8];
+      logic [7:0] relu = preactivation < 0 ? 8'd0 : preactivation;
+      check_mnist_hidden_byte("requantized", tile, lane, preactivation, expected_raw[8*lane+:8]);
+      check_mnist_hidden_byte("activated", tile, lane, activated, expected_activation[8*lane+:8]);
+      check_mnist_hidden_byte("relu", tile, lane, activated, relu);
+      if (preactivation < 0) negatives++;
+      if (preactivation > 0) positives++;
     end
   end
+  if (negatives == 0 || positives == 0) begin
+    $fatal(1, "MNIST MLP fixture must exercise both branches of ReLU");
+  end
+  $display("MNIST_RELU negative_zeroed=%0d positive_preserved=%0d zeros=%0d", negatives, positives,
+           MNIST_HIDDEN_TILES * HBM_WORD_BYTES - negatives - positives);
 endtask
 
 task automatic check_mnist_output();
   int logits[MNIST_SAMPLES][MNIST_CLASSES];
   int correct = 0;
-  check_mnist_hidden("requantized", MNIST_RAW_ADDR, MNIST_RAW_OFFSET);
-  check_mnist_hidden("activated", MNIST_ACT_ADDR, MNIST_ACT_OFFSET);
+  check_mnist_hidden();
   for (int tile = 0; tile < MNIST_LOGIT_TILES; tile++) begin
     int batch = tile / MNIST_CLASS_GROUPS;
     int group = tile % MNIST_CLASS_GROUPS;
