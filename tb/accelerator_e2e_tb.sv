@@ -55,12 +55,12 @@ module accelerator_e2e_tb;
   ) u_system (
     .clk_i(clk),
     .rst_ni(rst_n),
-    .host_req_i(host_req),
+    .host_req_i(axi_host ? axi_host_req : host_req),
     .host_gnt_o(host_gnt),
-    .host_we_i(host_we),
-    .host_addr_i(host_addr),
-    .host_wdata_i(host_wdata),
-    .host_be_i(4'hf),
+    .host_we_i(axi_host ? axi_host_we : host_we),
+    .host_addr_i(axi_host ? axi_host_addr : host_addr),
+    .host_wdata_i(axi_host ? axi_host_wdata : host_wdata),
+    .host_be_i(axi_host ? axi_host_be : 4'hf),
     .host_rvalid_o(host_rvalid),
     .host_rdata_o(host_rdata),
     .host_error_o(host_error),
@@ -262,6 +262,15 @@ module accelerator_e2e_tb;
 
   task automatic host_access(input bit write_access, input logic [31:0] address,
                              input logic [31:0] data, output logic [31:0] response);
+    if (axi_host) begin
+      if (write_access) begin
+        axi_write(address, data, 4'hf, AXI_OKAY);
+        response = '0;
+      end else begin
+        axi_read(address, AXI_OKAY, response);
+      end
+      return;
+    end
     @(negedge clk);
     host_req   = 1'b1;
     host_we    = write_access;
@@ -448,6 +457,10 @@ module accelerator_e2e_tb;
     if (!$value$plusargs("scenario=%s", scenario_name)) scenario_name = "classifier";
     case (scenario_name)
       "classifier":   scenario = Classifier;
+      "axi_classifier": begin
+        scenario = Classifier;
+        axi_host = 1;
+      end
       "reset_restart": begin
         scenario = Classifier;
         reset_restart = 1;
@@ -473,6 +486,7 @@ module accelerator_e2e_tb;
     $readmemh(firmware_path, firmware_image, 0, image_words - 1);
 
     wait (rst_n === 1'b1);
+    if (axi_host) check_axi_rejections();
     seed_hbm();
     for (int unsigned word_idx = 0; word_idx < image_words; word_idx++) begin
       if ($isunknown(firmware_image[word_idx])) begin
@@ -521,6 +535,13 @@ module accelerator_e2e_tb;
       $fatal(1, "HBM counts differed: host writes/reads=%0d/%0d device writes/reads=%0d/%0d",
              u_hbm.tlc_writes, u_hbm.tlc_reads, u_hbm.mu_hbm_writes, u_hbm.mu_hbm_reads);
     end
+    if (axi_host) begin
+      if (axi_aw_first == 0 || axi_w_first == 0 || axi_reads == 0 || axi_errors != 2) begin
+        $fatal(1, "AXI case missed independent channels, stalled responses, or errors");
+      end
+      $display("AXI_HOST writes=%0d reads=%0d aw_first=%0d w_first=%0d errors=%0d", axi_writes,
+               axi_reads, axi_aw_first, axi_w_first, axi_errors);
+    end
     if (numeric_case()) begin
       $display({"RESULT accelerator_e2e case=%s memory_commands=%0d matrix_commands=%0d ",
                 "vector_commands=%0d memory_progress=%0d matrix_progress=%0d vector_progress=%0d ",
@@ -547,4 +568,6 @@ module accelerator_e2e_tb;
     #1ms;
     $fatal(1, "Accelerator end-to-end test timed out");
   end
+
+  `include "accelerator_axi_host.svh"
 endmodule

@@ -183,6 +183,12 @@ def main():
                 CLASSIFIER_COUNTS,
             ),
             (
+                "axi_classifier",
+                ["+scenario=axi_classifier"],
+                marker + "case=axi_classifier ",
+                CLASSIFIER_COUNTS,
+            ),
+            (
                 "reset_restart",
                 ["+scenario=reset_restart"],
                 marker + "case=reset_restart ",
@@ -345,6 +351,7 @@ def main():
             ]
             includes.append(ROOT / "tb")
             supporting_sources = [
+                ROOT / "tb/accelerator_axi_host.svh",
                 ROOT / "tb/mnist_fixture.svh",
                 ROOT / "tb/odd_int4_fixture.svh",
                 ROOT / "firmware/vector/dispatch.S",
@@ -468,6 +475,35 @@ def main():
                     entry["observed_counts"] = positive_counts(
                         content, case_marker, mismatch, expected
                     )
+                    if name == "axi_classifier":
+                        matches = re.findall(
+                            r"^AXI_HOST writes=(\d+) reads=(\d+) aw_first=(\d+) "
+                            r"w_first=(\d+) errors=(\d+)$",
+                            content,
+                            re.M,
+                        )
+                        if len(matches) != 1:
+                            raise ValueError("Expected one AXI_HOST line")
+                        counts = dict(
+                            zip(
+                                ("writes", "reads", "aw_first", "w_first", "errors"),
+                                map(int, matches[0]),
+                                strict=True,
+                            )
+                        )
+                        writes = image["hex_words"] + 5
+                        expected_axi = {
+                            "writes": writes,
+                            "reads": 11,
+                            "aw_first": (writes + 1) // 2,
+                            "w_first": writes // 2,
+                            "errors": 2,
+                        }
+                        if counts != expected_axi:
+                            raise ValueError(
+                                f"AXI host counts: expected {expected_axi}, got {counts}"
+                            )
+                        entry["axi_host"] = counts
                     if name == "mnist_classifier":
                         matches = re.findall(
                             r"^MNIST_RESULT correct=(\d+) samples=8$", content, re.M
