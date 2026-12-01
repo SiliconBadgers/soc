@@ -1,0 +1,39 @@
+scripts/matrix_memory_e2e.py
+  s_1c7b0c4c3c9d38::t_28762b8ca8afdb 2,22-23,35-47,49-50,63,78,95-105,108-110,135,160,164-165,170,173-178,197,199-207,217-220,226-230,233,308,316,332-335,337-341,343-345,355,387-388,395,425,439,459-461,468-470
+  s_1c7b0c4c3c9d38::t_23ea6dcd582fa6 211-214,336,346-348,350-351,396,471,479
+  s_1c7b0c4c3c9d38::t_b0188d34c5af5c 273-283,475-478
+  s_1c7b0c4c3c9d38::t_900f52e437347a 114-131,198
+  s_1c7b0c4c3c9d38::t_4b0a2201088516 48,190-195
+  s_1c7b0c4c3c9d38::t_2b17cdda839627 179-184,342
+  s_1c7b0c4c3c9d38::t_ecf98f74c4b3c3 185-189,196
+  s_1c7b0c4c3c9d38::t_c9acf9c0428572 349
+  s_1c7b0c4c3c9d38::t_4e996b3dae0c00 163,171-172,208-210,215-216,272,284-287,403
+  s_1c7b0c4c3c9d38::t_4181012b061762 162
+  s_1c7b0c4c3c9d38::t_8a3f39f88b0e12 472-474
+Makefile
+  s_1c7b0c4c3c9d38::t_7e0aba8e911c54 115,122-124
+  s_1c7b0c4c3c9d38::t_0fd742a5f1e6c2 114,116-121
+scripts/build_controller_firmware.py
+  s_1c7b0c4c3c9d38::t_0fd742a5f1e6c2 24-26
+scripts/matrix_memory_e2e_cae.py
+  s_1c7b0c4c3c9d38::t_1bf7af1a51f09e 44-45,49,61,64-65,75,85-88,98,151,205-206
+  s_1c7b0c4c3c9d38::t_4181012b061762 2,42,66-67,100-120,124
+  s_1c7b0c4c3c9d38::t_7e0aba8e911c54 46-47,56-59,62-63,125-126,138-144,153-163,182-183
+  s_1c7b0c4c3c9d38::t_4e996b3dae0c00 48,54-55,121-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a932ff5cf22a029a04cffbf4a46b5b977578be64",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
