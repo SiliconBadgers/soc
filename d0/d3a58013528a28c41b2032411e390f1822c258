@@ -1,0 +1,23 @@
+scripts/matrix_memory_e2e_cae.py
+  s_1c7b0c4c3c9d38::t_4daac952c80256 58-60,145-150
+scripts/accelerator_regression.py
+  s_1c7b0c4c3c9d38::t_5a216ad7cd9068 39-40,43-48,53-54,56-61,65-66,68-72,76-77,81-82,84-90,94-95,97-102,106-107,109-114,118-119
+  s_1c7b0c4c3c9d38::t_4daac952c80256 41-42
+  s_1c7b0c4c3c9d38::t_beeaeec2e9581a 1-38,49-52,55,62-64,67,73-75,78-80,83,91-93,96,103-105,108,115-117,120-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d0d3a58013528a28c41b2032411e390f1822c258",
+  "prompts": {},
+  "sessions": {
+    "s_1c7b0c4c3c9d38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23223-bc8b-7c83-9852-dc5127d81ac4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
