@@ -1,0 +1,24 @@
+experiments/2026-12-07-qwen-layer/README.md
+  s_d90d1a9548ca37::t_2eaf943f56e6f1 21-52
+  s_d90d1a9548ca37::t_3937696c9e9863 53-57
+experiments/2026-12-07-qwen-layer/compare_rmsnorm.py
+  s_d90d1a9548ca37::t_0b59dc6463ab38 1-89
+experiments/2026-12-07-qwen-layer/rmsnorm-comparison.json
+  s_d90d1a9548ca37::t_26665fa299850a 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a954d2cf26b7e748c838df3f7ef3afc89ac0ba6e",
+  "prompts": {},
+  "sessions": {
+    "s_d90d1a9548ca37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25162-5d18-76c2-abd2-823411397898",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
