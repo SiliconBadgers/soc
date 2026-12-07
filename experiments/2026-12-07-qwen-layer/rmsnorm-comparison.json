@@ -1,0 +1,24 @@
+{
+  "fixture_sha256": "21c829deb9db372f1571c63ce7b39fde5f4fb1b29d19690bfe85a0ee66688854",
+  "readback_sha256": "0eca9186a57dcb6b8686abbd7add1eac48c218cbf19a2f91906ededbdc0bbd27",
+  "channels": 2048,
+  "lane_sums": [
+    0.32809770107269287,
+    2.1334948539733887,
+    0.2885359525680542,
+    0.29539671540260315
+  ],
+  "mean_plus_epsilon": 0.001488072914071381,
+  "full_token_gain": 25.92315673828125,
+  "lane_order_bitwise_differences": 0,
+  "llama_cpp_bitwise_differences": 1707,
+  "llama_cpp_max_abs": 4.76837158203125e-07,
+  "llama_cpp_max_rel": 2.2994468450669506e-07,
+  "llama_cpp_max_ulp": 3,
+  "llama_cpp_ulp_distribution": {
+    "0": 341,
+    "1": 1593,
+    "2": 112,
+    "3": 2
+  }
+}

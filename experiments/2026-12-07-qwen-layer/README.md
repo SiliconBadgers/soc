@@ -18,6 +18,43 @@ controller and Vector Ibex firmware and read their results back through HBM.
   also compares the quantized result to a floating-point calculation on the
   same tile. The full checkpoint MLP is 2,048 → 6,144 → 2,048.
 
+## Software comparison
+
+| HBM readback | Values | Largest observed difference |
+| --- | ---: | --- |
+| Full-width RMSNorm vs llama.cpp | 2,048 | 4.76837158e-7 absolute, 3 FP32 ULP |
+| Full-width RMSNorm vs the same FP32 lane reduction order | 2,048 | Bit-for-bit match |
+| Gate and up projection INT8 codes | 128 | Exact |
+| FP32 SiLU | 64 | 9.31322575e-10 absolute, 1 FP32 ULP |
+| Requantized gated product | 64 | Exact |
+| INT32 down projection | 64 | Exact |
+
+These results use SoC `386267f`, RTL `edb4e97` and CAE VCS
+`Y-2026.03_Full64`. The MLP issued 13 Memory, three Matrix and one Vector
+command. RMSNorm issued four Memory commands and one Vector command.
+
+The Vector kernel accumulates four FP32 sums of squares and then reduces
+them pairwise. Against llama.cpp, 341 normalized values matched bit for bit,
+1,593 differed by one ULP, 112 by two, and two by three. Replaying the Vector
+instruction order with software fused multiply-adds reproduced every readback bit.
+To repeat that comparison, pass the generated fixture and positive VCS log to
+`compare_rmsnorm.py` in this directory. It accepts plain and gzip-compressed logs. The [comparison data](rmsnorm-comparison.json)
+includes the readback hash and the ULP distribution.
+
+The MLP software oracle also compares its dequantized final tile to direct
+floating-point evaluation on the original checkpoint slices. The relative L2
+difference was 2.55% and the largest absolute difference was 1.11e-7. These
+values measure the tile's quantization error.
+
+The first gate-projection mismatch traced to fixture packing. For Matrix A,
+serialize each reduction step's output-channel values contiguously. For B,
+serialize each reduction step's token values contiguously. Applying this rule
+to the three weight buffers fixed the mismatch with the original software
+expectations. Both workloads ran with the existing Matrix, Vector and Memory
+RTL and new firmware. The experiment covers one normalization layer and a
+reduced MLP. Attention, DeltaNet, full-size MLP scheduling, and board operation
+are outside its coverage.
+
 ## Reproduce
 
 Use the SoC and RTL `codex/full-accelerator` checkouts and the
