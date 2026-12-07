@@ -9,10 +9,25 @@ SRAM and the SIMD register file.
 
 ## Run on CAE
 
-Use the SoC and RTL `codex/full-accelerator` checkouts together. The SoC checkout
-provides the controller, firmware, and system bench. The RTL checkout provides
-the engines, shared SRAM, HBM controller, and vendor model setup. From the SoC
-checkout, with the [firmware toolchain](../../SETUP.md) installed:
+The SoC checkout provides the controller, firmware, and system bench. The
+component RTL comes from two PRs. [RTL #43](https://github.com/SiliconBadgers/rtl/pull/43)
+includes the SRAM arbiter and adds Vector transpose ports.
+[RTL #44](https://github.com/SiliconBadgers/rtl/pull/44) includes the SIMD core
+and adds the programmable Vector engine. From the SoC repository root, assemble
+the component checkout in a new sibling directory:
+
+```sh
+RTL_ROOT=../SiliconBadgers-rtl-full
+git clone https://github.com/SiliconBadgers/rtl.git "$RTL_ROOT"
+git -C "$RTL_ROOT" fetch origin refs/pull/43/head:refs/heads/transpose-pr \
+  refs/pull/44/head:refs/heads/vector-pr
+git -C "$RTL_ROOT" switch -c accelerator-test origin/main
+git -C "$RTL_ROOT" merge --no-edit transpose-pr
+git -C "$RTL_ROOT" merge --no-edit vector-pr
+```
+
+With the [firmware toolchain](../../SETUP.md) installed, prepare the vendor
+model and run the system bench:
 
 ```sh
 RTL_ROOT=../SiliconBadgers-rtl-full
@@ -41,7 +56,6 @@ aggregate writes per-suite exits, summaries, and logs under
 | Path | Observable result |
 | --- | --- |
 | Host → AXI4-Lite → controller | The classifier runs with firmware loading, START, status reads, and IRQ acknowledgement through the AXI bridge. The host sends address and data in both orders, stalls write and read responses, and checks errors for a partial CSR write and an unaligned read. |
-| AXI4-Lite host → controller | The classifier also runs through the controller AXI4-Lite bridge. The bench separates write address and data in both orders, stalls read and write responses, and checks rejected accesses. |
 | Controller → Memory → SRAM | Firmware issues byte transfers. The bench checks command payloads, HBM transaction counts, and dependency order. |
 | SRAM → Vector → Matrix | The local Vector processor dispatches a row copy implemented with SIMD addition. Matrix waits for the copied inputs and multiplies signed INT8 matrices. |
 | Matrix → Vector → HBM | SIMD adds a signed bias to each output logit. Memory stores the row after Vector signals write visibility. The host checks each logit, class, and padding word through HBM. |

@@ -57,8 +57,8 @@ are outside its coverage.
 
 ## Reproduce
 
-Use the SoC and RTL `codex/full-accelerator` checkouts and the
-[CAE simulation prerequisites](../../docs/integration/accelerator.md#run-on-cae).
+Follow the [accelerator setup](../../docs/integration/accelerator.md#run-on-cae)
+to assemble the component RTL checkout and prepare the vendor model.
 For the software capture, use the QwenProfiling CPU build of llama.cpp at
 `308883b335798865e73f8fee0d9a5fbfa13c8480`. The input checkpoint is
 `Qwen3.5-2B-BF16.gguf` (SHA-256
