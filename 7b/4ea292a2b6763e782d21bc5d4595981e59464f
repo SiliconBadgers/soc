@@ -1,0 +1,21 @@
+experiments/2026-12-07-qwen-layer/rtl-pr-validation.json
+  s_d90d1a9548ca37::t_857855ba400c68 1-152
+experiments/2026-12-07-qwen-layer/README.md
+  s_d90d1a9548ca37::t_dfd0b93e8da0f8 35-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7b4ea292a2b6763e782d21bc5d4595981e59464f",
+  "prompts": {},
+  "sessions": {
+    "s_d90d1a9548ca37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25162-5d18-76c2-abd2-823411397898",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
