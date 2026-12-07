@@ -1,0 +1,21 @@
+firmware/controller/accelerator_e2e.c
+  s_d90d1a9548ca37::t_b2a9bfaf71a01f 386-387
+scripts/qwen_layer_fixture.py
+  s_d90d1a9548ca37::t_137e19d49de5b1 88,125-126,164-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "386267f50138efc7445ef7d0e873539495ac1fa3",
+  "prompts": {},
+  "sessions": {
+    "s_d90d1a9548ca37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25162-5d18-76c2-abd2-823411397898",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
