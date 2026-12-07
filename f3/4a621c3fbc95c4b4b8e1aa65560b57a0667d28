@@ -1,0 +1,21 @@
+docs/integration/accelerator.md
+  s_d90d1a9548ca37::t_ea9cf55e9a6a7f 12-30
+experiments/2026-12-07-qwen-layer/README.md
+  s_d90d1a9548ca37::t_06b79e7b83825e 60-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f34a621c3fbc95c4b4b8e1aa65560b57a0667d28",
+  "prompts": {},
+  "sessions": {
+    "s_d90d1a9548ca37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25162-5d18-76c2-abd2-823411397898",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zeb Taylor <zceboys@gmail.com>"
+    }
+  }
+}
