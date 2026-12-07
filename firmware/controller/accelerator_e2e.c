@@ -383,7 +383,8 @@ static void qwen_gated_mlp(void)
     load_in_place(X, TILE_BYTES);
     load_in_place(SCALE_EXPONENTS, ROW_BYTES);
 
-    // Multiply W^T by X^T so each output row keeps a channel's tokens together.
+    // Multiply W[out][in] by X^T[in][token] so each output row keeps one
+    // channel's tokens together. Matrix reads both operands in K-major order.
     submit_matrix_tile(W_GATE, X, GATE, TILE, TILE, write_i8_tile,
                        1, GATE_SHIFT, INPUTS_READY, 0);
     submit_matrix_tile(W_UP, X, UP, TILE, TILE, write_i8_tile,

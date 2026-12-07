@@ -85,8 +85,7 @@ def read_weight_tiles(model):
         actual, kind, offset = offsets[name]
         if (actual, kind) != (shape, 30):
             raise ValueError(f"Expected {name} to be GGML BF16 with shape {shape}")
-        # GGUF stores the input axis contiguously. Transferring GGUF's output-major
-        # tile lets Matrix produce output channels as rows and tokens as columns.
+        # GGUF stores the input axis contiguously, with one row per output channel.
         raw = np.memmap(model, "<u2", "r", offset=data_start + offset, shape=shape[::-1])
         result.append((raw[:TILE, :TILE].astype(np.uint32) << 16).view(np.float32))
     return result
@@ -123,7 +122,8 @@ def prepare_reference(activations, matrices):
         acc_exponent = exponents[weights] + exponents["x"]
         # The controller uses the same multiplier of one and shift for both projections.
         exponents[name] = acc_exponent + MATRIX_SHIFT
-        projections[name] = quantize(acc.astype(np.float64), MATRIX_SHIFT)
+        scaled = np.ldexp(acc.astype(np.float64), -MATRIX_SHIFT)
+        projections[name] = np.clip(np.rint(scaled), -127, 127).astype(np.int8)
 
     gate_values = np.ldexp(projections["gate"].astype(np.float32), exponents["gate"])
     silu_values = silu(gate_values)
@@ -161,7 +161,10 @@ def prepare_reference(activations, matrices):
     # preserving input word order within each of the four FP32 groups.
     silu_words = silu_values.reshape(-1, 4).T
     blocks = [
-        *(codes[name].tobytes() for name in ("wgate", "wup", "wdown", "x")),
+        # Matrix reads A one reduction step at a time, with the output channels
+        # contiguous for each step. B stores the tokens contiguous for each step.
+        *(codes[name].T.tobytes() for name in ("wgate", "wup", "wdown")),
+        codes["x"].tobytes(),
         constants.tobytes(),
         projections["gate"].tobytes(),
         projections["up"].tobytes(),
