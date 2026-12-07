@@ -66,4 +66,85 @@ package matrix_memory_case_pkg;
     end
     return word_data;
   endfunction
+
+  localparam logic [33:0] HBM_ZERO = 34'h4000;
+  localparam logic [33:0] HBM_BIAS = 34'h5000;
+  localparam logic [33:0] HBM_RESULT = 34'h6000;
+  localparam logic [31:0] SRAM_A_RAW = 32'h0600;
+  localparam logic [31:0] SRAM_ZERO = 32'h0800;
+  localparam logic [31:0] SRAM_BIAS = 32'h0a00;
+  localparam logic [31:0] SRAM_RESULT = 32'h0c00;
+  localparam int SRAM_ROW_BYTES = 512;
+  localparam int WORDS_PER_ROW = SRAM_ROW_BYTES / HBM_WORD_BYTES;
+  localparam int LOGITS_PER_WORD = HBM_WORD_BYTES / 4;
+
+  // Each synthetic feature vector has one strong positive feature. Its class
+  // rotates through all eight choices. Other features and the off-diagonal
+  // weights are signed, so summing only the positive products cannot pass.
+  function automatic int expected_class(input int sample);
+    return (3 * sample + 5) % COLS;
+  endfunction
+
+  function automatic int feature(input int sample, input int k);
+    if (k == expected_class(sample)) return 20 + sample;
+    return (3 * sample + 5 * k) % 13 - 10;
+  endfunction
+
+  function automatic int weight(input int k, input int class_idx);
+    if (k == class_idx) return 7;
+    return (2 * k + 3 * class_idx) % 5 - 2;
+  endfunction
+
+  function automatic int bias(input int class_idx);
+    return 2 * class_idx - 7;
+  endfunction
+
+  function automatic hbm_word_t features_word();
+    hbm_word_t data = '0;
+    for (int k = 0; k < REDUCTION; k++) begin
+      for (int sample = 0; sample < ROWS; sample ++) begin
+        data[8*(k*ROWS+sample)+:8] = 8'(feature(sample, k));
+      end
+    end
+    return data;
+  endfunction
+
+  function automatic hbm_word_t weights_word();
+    hbm_word_t data = '0;
+    for (int k = 0; k < REDUCTION; k++) begin
+      for (int c = 0; c < COLS; c++) begin
+        data[8*(k*COLS+c)+:8] = 8'(weight(k, c));
+      end
+    end
+    return data;
+  endfunction
+
+  function automatic hbm_word_t bias_word(input int word_index);
+    hbm_word_t data = '0;
+    for (int lane = 0; lane < LOGITS_PER_WORD; lane++) begin
+      int idx = word_index * LOGITS_PER_WORD + lane;
+      if (idx < ROWS * COLS) data[32*lane+:32] = bias(idx % COLS);
+    end
+    return data;
+  endfunction
+
+  function automatic logic [31:0] padding(input int index);
+    return 32'hc001_0000 + 32'(index);
+  endfunction
+
+  function automatic hbm_word_t matrix_output_seed(input int word_index);
+    hbm_word_t data = '0;
+    for (int lane = 0; lane < LOGITS_PER_WORD; lane++) begin
+      data[32*lane+:32] = padding(word_index * LOGITS_PER_WORD + lane);
+    end
+    return data;
+  endfunction
+
+  function automatic int reference_logit(input int sample, input int class_idx);
+    int sum = bias(class_idx);
+    for (int k = 0; k < REDUCTION; k++) begin
+      sum += feature(sample, k) * weight(k, class_idx);
+    end
+    return sum;
+  endfunction
 endpackage

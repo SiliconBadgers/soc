@@ -111,3 +111,14 @@ matrix-memory-e2e:
 .PHONY: matrix-memory-e2e-cae
 matrix-memory-e2e-cae:
 	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e_cae.py $(MATRIX_MEMORY_E2E_ARGS)
+
+.PHONY: accelerator-e2e accelerator-e2e-cae accelerator-regression-cae
+ACCELERATOR_E2E_ARGS ?=
+accelerator-e2e:
+	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e.py --suite accelerator $(ACCELERATOR_E2E_ARGS)
+
+accelerator-e2e-cae:
+	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e_cae.py --suite accelerator $(ACCELERATOR_E2E_ARGS)
+
+accelerator-regression-cae:
+	"$(UV)" run --locked --group controller --group toolchain "$(PYTHON)" scripts/matrix_memory_e2e_cae.py --suite accelerator --components $(ACCELERATOR_E2E_ARGS)

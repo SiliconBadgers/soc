@@ -1,0 +1,152 @@
+{
+  "soc_revision": "a954d2cf26b7e748c838df3f7ef3afc89ac0ba6e",
+  "rtl_revision": "1607e88ac2d2e883aa740226e6d894ade5b33d7f",
+  "ibex_revision": "4dd3932a36b5af5ac002bddbe16a1b4ead1a6fd8",
+  "tool_version": "VCS Y-2026.03_Full64",
+  "status": "PASS",
+  "coverage": "Not measured",
+  "seed": "deterministic",
+  "elapsed_seconds": 262.33554232202005,
+  "tests_planned": 4,
+  "simulations_started": 4,
+  "hbm_dependencies": {
+    "aws_url": "https://github.com/aws/aws-fpga.git",
+    "aws_revision": "c34f88e97eaf8a9b6ea7a3516ab65ee64690ab82",
+    "resources_url": "https://github.com/aws/aws-fpga-resources.git",
+    "resources_revision": "ce27e8888f7a07c34316ebcbc786505d7e5440a7",
+    "vivado_version": "2024.2"
+  },
+  "hbm_manifest_sha256": "ee013b1c46cd7be175d471fd577e7ed6c50f3eb76624af09092e8dae561a0659",
+  "rtl_main": "a287544",
+  "rtl_pr_heads_tested": {
+    "43": "6e0df5c1e0ff253951913d58bc4b4a5e0e6b16cf",
+    "44": "c29f8343ebf7097fa5c82e5ef5ef6c44fc6ba5cd"
+  },
+  "cases": [
+    {
+      "name": "qwen_gated_mlp",
+      "exit_code": 0,
+      "elapsed_seconds": 25.194989207899198,
+      "status": "PASS",
+      "observed_counts": {
+        "memory_commands": 13,
+        "matrix_commands": 3,
+        "vector_commands": 1,
+        "memory_progress": 26,
+        "matrix_progress": 9,
+        "vector_progress": 2,
+        "tlc_writes": 23,
+        "tlc_reads": 11,
+        "mu_writes": 11,
+        "mu_reads": 12,
+        "results": 320,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 192,
+        "kernel_simd_actions": 1012
+      },
+      "stage_elements": {
+        "gate": 64,
+        "up": 64,
+        "silu": 64,
+        "product": 64,
+        "down": 64
+      },
+      "stage_errors": {
+        "gate": {
+          "max_abs": 0.0,
+          "max_ulps": 0
+        },
+        "up": {
+          "max_abs": 0.0,
+          "max_ulps": 0
+        },
+        "silu": {
+          "max_abs": 9.31322575e-10,
+          "max_ulps": 1
+        },
+        "product": {
+          "max_abs": 0.0,
+          "max_ulps": 0
+        },
+        "down": {
+          "max_abs": 0.0,
+          "max_ulps": 0
+        }
+      },
+      "checker_output": [
+        "QWEN_GATED_MLP_STAGE stage=gate elements=64",
+        "QWEN_GATED_MLP_ERROR stage=gate max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_STAGE stage=up elements=64",
+        "QWEN_GATED_MLP_ERROR stage=up max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_STAGE stage=silu elements=64",
+        "QWEN_GATED_MLP_ERROR stage=silu max_abs=9.31322575e-10 max_ulps=1",
+        "QWEN_GATED_MLP_STAGE stage=product elements=64",
+        "QWEN_GATED_MLP_ERROR stage=product max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_STAGE stage=down elements=64",
+        "QWEN_GATED_MLP_ERROR stage=down max_abs=0 max_ulps=0",
+        "RESULT accelerator_e2e case=qwen_gated_mlp memory_commands=13 matrix_commands=3 vector_commands=1 memory_progress=26 matrix_progress=9 vector_progress=2 tlc_writes=23 tlc_reads=11 mu_writes=11 mu_reads=12 results=320 predictions=0 resets=0 matrix_elements=192 kernel_simd_actions=1012 PASS"
+      ]
+    },
+    {
+      "name": "qwen_gated_mlp_corrupt_golden",
+      "exit_code": 3,
+      "elapsed_seconds": 25.084868300007656,
+      "status": "PASS",
+      "expected_failure": "QWEN_GATED_MLP_MISMATCH stage=down",
+      "checker_output": [
+        "QWEN_GATED_MLP_STAGE stage=gate elements=64",
+        "QWEN_GATED_MLP_ERROR stage=gate max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_STAGE stage=up elements=64",
+        "QWEN_GATED_MLP_ERROR stage=up max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_STAGE stage=silu elements=64",
+        "QWEN_GATED_MLP_ERROR stage=silu max_abs=9.31322575e-10 max_ulps=1",
+        "QWEN_GATED_MLP_STAGE stage=product elements=64",
+        "QWEN_GATED_MLP_ERROR stage=product max_abs=0 max_ulps=0",
+        "QWEN_GATED_MLP_MISMATCH stage=down row=0 col=0 expected=000000a6 actual=000000a7"
+      ]
+    },
+    {
+      "name": "qwen_rmsnorm",
+      "exit_code": 0,
+      "elapsed_seconds": 87.47303979494609,
+      "status": "PASS",
+      "observed_counts": {
+        "memory_commands": 4,
+        "matrix_commands": 0,
+        "vector_commands": 1,
+        "memory_progress": 8,
+        "matrix_progress": 0,
+        "vector_progress": 2,
+        "tlc_writes": 392,
+        "tlc_reads": 128,
+        "mu_writes": 128,
+        "mu_reads": 264,
+        "results": 2048,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 0,
+        "kernel_simd_actions": 2058
+      },
+      "rmsnorm_errors": {
+        "max_abs": 4.76837158e-07,
+        "max_rel": 2.29944685e-07,
+        "differing_bits": 1707
+      },
+      "checker_output": [
+        "QWEN_RMSNORM_RESULTS channels=2048 max_abs=4.76837158e-07 max_rel=2.29944685e-07 bitwise_differences=1707",
+        "RESULT accelerator_e2e case=qwen_rmsnorm memory_commands=4 matrix_commands=0 vector_commands=1 memory_progress=8 matrix_progress=0 vector_progress=2 tlc_writes=392 tlc_reads=128 mu_writes=128 mu_reads=264 results=2048 predictions=0 resets=0 matrix_elements=0 kernel_simd_actions=2058 PASS"
+      ]
+    },
+    {
+      "name": "qwen_rmsnorm_corrupt_golden",
+      "exit_code": 3,
+      "elapsed_seconds": 78.91929371701553,
+      "status": "PASS",
+      "expected_failure": "QWEN_RMSNORM_MISMATCH channel=0 actual=",
+      "checker_output": [
+        "QWEN_RMSNORM_MISMATCH channel=0 actual=0.712830901 expected=1.71283096 abs=1.00000006"
+      ]
+    }
+  ]
+}

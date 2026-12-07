@@ -1,0 +1,309 @@
+{
+  "host": "linux-2610",
+  "simulator": "VCS Y-2026.03_Full64",
+  "rtl_revision": "b3607164fd2920228a4a3c380daf2c9b1e29c44d",
+  "aggregate_soc_revision": "c5e1c65770d7c4ed3a86a6de833b9b1652473bd5",
+  "system_soc_revision": "de0a8279fa2847f6903074fbb42c60f40edfc1eb",
+  "ibex_revision": "4dd3932a36b5af5ac002bddbe16a1b4ead1a6fd8",
+  "hbm_dependencies": {
+    "aws_url": "https://github.com/aws/aws-fpga.git",
+    "aws_revision": "c34f88e97eaf8a9b6ea7a3516ab65ee64690ab82",
+    "resources_url": "https://github.com/aws/aws-fpga-resources.git",
+    "resources_revision": "ce27e8888f7a07c34316ebcbc786505d7e5440a7",
+    "vivado_version": "2024.2"
+  },
+  "aggregate_exit": 0,
+  "system_exit": 0,
+  "aggregate_suites": [
+    {
+      "name": "system",
+      "exit_code": 0,
+      "elapsed_seconds": 176.2972553740001
+    },
+    {
+      "name": "matrix",
+      "exit_code": 0,
+      "elapsed_seconds": 239.8451236280016
+    },
+    {
+      "name": "vector_isa",
+      "exit_code": 0,
+      "elapsed_seconds": 4.75459038900226
+    },
+    {
+      "name": "vector_isa_seed7",
+      "exit_code": 0,
+      "elapsed_seconds": 6.522378619003575
+    },
+    {
+      "name": "vector_directed",
+      "exit_code": 0,
+      "elapsed_seconds": 3.7157808850024594
+    },
+    {
+      "name": "vector_sram",
+      "exit_code": 0,
+      "elapsed_seconds": 3.95489179300057
+    },
+    {
+      "name": "memory",
+      "exit_code": 0,
+      "elapsed_seconds": 38.91557852800179
+    },
+    {
+      "name": "queues",
+      "exit_code": 0,
+      "elapsed_seconds": 52.052447124002356
+    },
+    {
+      "name": "hbm",
+      "exit_code": 0,
+      "elapsed_seconds": 596.7995612300001
+    }
+  ],
+  "system_cases": [
+    {
+      "name": "classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 15.607655286999943,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 8,
+        "resets": 0,
+        "matrix_elements": 64
+      }
+    },
+    {
+      "name": "axi_classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 23.93214402599915,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 8,
+        "resets": 0,
+        "matrix_elements": 64
+      },
+      "axi_host": {
+        "writes": 430,
+        "reads": 11,
+        "aw_first": 215,
+        "w_first": 215,
+        "errors": 2
+      }
+    },
+    {
+      "name": "reset_restart",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 22.579014795999683,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 66,
+        "results": 128,
+        "predictions": 8,
+        "resets": 1,
+        "matrix_elements": 64
+      }
+    },
+    {
+      "name": "odd_int4",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 18.517506354000943,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 15
+      }
+    },
+    {
+      "name": "matrix_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 12.244940120999672,
+      "observed_counts": {
+        "fault_queue": 1,
+        "memory_commands": 0,
+        "matrix_commands": 1,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "vector_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 11.292573801998515,
+      "observed_counts": {
+        "fault_queue": 2,
+        "memory_commands": 0,
+        "matrix_commands": 0,
+        "vector_commands": 1,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "memory_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 11.448233209001046,
+      "observed_counts": {
+        "fault_queue": 0,
+        "memory_commands": 1,
+        "matrix_commands": 0,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 8,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 0,
+        "results": 128
+      }
+    },
+    {
+      "name": "hbm_fault",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 11.55135599300047,
+      "observed_counts": {
+        "fault_queue": 0,
+        "memory_commands": 1,
+        "matrix_commands": 0,
+        "vector_commands": 0,
+        "memory_progress": 0,
+        "matrix_progress": 0,
+        "vector_progress": 0,
+        "tlc_writes": 9,
+        "tlc_reads": 8,
+        "mu_writes": 0,
+        "mu_reads": 1,
+        "results": 128
+      }
+    },
+    {
+      "name": "corrupt_golden",
+      "status": "PASS",
+      "exit_code": 3,
+      "elapsed_seconds": 16.305515537998872,
+      "expected_failure": "ACCELERATOR_E2E_MISMATCH"
+    },
+    {
+      "name": "mnist_classifier",
+      "status": "PASS",
+      "exit_code": 0,
+      "elapsed_seconds": 18.3661593249999,
+      "observed_counts": {
+        "memory_commands": 6,
+        "matrix_commands": 1,
+        "vector_commands": 2,
+        "memory_progress": 12,
+        "matrix_progress": 3,
+        "vector_progress": 4,
+        "tlc_writes": 41,
+        "tlc_reads": 8,
+        "mu_writes": 8,
+        "mu_reads": 33,
+        "results": 128,
+        "predictions": 8,
+        "resets": 0,
+        "matrix_elements": 64
+      },
+      "mnist_correct": 6
+    }
+  ],
+  "mnist_fixture": {
+    "training_images": 48200,
+    "heldout_images": 8017,
+    "heldout_correct": 5580,
+    "batch_image_indices": [
+      3,
+      2,
+      1,
+      18,
+      4,
+      8,
+      11,
+      0
+    ],
+    "expected_classes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      2,
+      7
+    ],
+    "labels": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "batch_correct": 6,
+    "fixture_sha256": "d4e220251aff034d7a814f41b184ba7028098d3a07c621c99f0cb8fa3bd5d4b5"
+  },
+  "coverage": "Directed and seeded numerical checks. Code coverage and formal closure were not measured."
+}

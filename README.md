@@ -81,6 +81,12 @@ identifies the earlier SoC source revision. New runs are recorded separately.
 The existing small MAC pipeline remains available through
 `./scripts/workspace.sh mac-test`.
 
+## Full accelerator simulation
+
+Run the firmware-driven Ibex, Matrix, Vector, SRAM, and F2 HBM integration with
+`make accelerator-e2e-cae`. The [accelerator simulation guide](docs/integration/accelerator.md)
+covers the companion RTL checkout, fault tests, and optional MNIST classifier.
+
 ## Ibex Matrix and HBM regression
 
 The Ibex firmware regression copies

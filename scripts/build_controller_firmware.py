@@ -21,7 +21,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--zig", default="python-zig")
     parser.add_argument(
-        "--fixture", choices=("csr_backpressure", "matrix_memory_e2e"), default="csr_backpressure"
+        "--fixture",
+        choices=("csr_backpressure", "matrix_memory_e2e", "accelerator_e2e"),
+        default="csr_backpressure",
     )
     args = parser.parse_args()
     output = args.out.resolve()
@@ -34,6 +36,8 @@ def main():
     sources = [
         ROOT / "firmware/controller" / name for name in (f"{args.fixture}.c", "start.S", "link.ld")
     ]
+    if args.fixture == "accelerator_e2e":
+        sources.append(ROOT / "firmware/controller/qwen_rmsnorm.h")
     elf = output / "firmware.elf"
     binary = output / "firmware.bin"
     commands = [
