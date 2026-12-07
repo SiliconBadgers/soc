@@ -141,3 +141,10 @@ The bench reads the hidden layer before and after ReLU and the final logits
 through HBM. It compares them with the generator’s integer inference results,
 including the zero padding in the second class tile. The corrupt-logit case
 changes an expected result and requires a failing simulator exit.
+
+## Run the Qwen layer regression
+
+The [Qwen3.5-2B layer regression](../../experiments/2026-12-07-qwen-layer/README.md)
+compares the full-width post-attention RMSNorm to llama.cpp and a quantized gated
+MLP tile to a software oracle. It includes commands for capturing real
+activations, generating fixtures and running the comparisons on CAE.

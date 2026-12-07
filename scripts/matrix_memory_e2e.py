@@ -2,6 +2,7 @@
 """Run the Ibex accelerator regression or the earlier Matrix and HBM fixture."""
 
 import argparse
+import gzip
 import hashlib
 import importlib
 import json
@@ -23,6 +24,54 @@ ACCELERATOR_RESULT = "RESULT accelerator_e2e "
 ACCELERATOR_MISMATCH = "ACCELERATOR_E2E_MISMATCH"
 MNIST_MISMATCH = "MNIST_MLP_MISMATCH"
 VECTOR_KERNEL_MISMATCH = "VECTOR_KERNEL_MISMATCH"
+QWEN_MLP_MISMATCH = "QWEN_GATED_MLP_MISMATCH"
+QWEN_RMSNORM_MISMATCH = "QWEN_RMSNORM_MISMATCH"
+QWEN_MISMATCHES = {
+    "qwen_gated_mlp": QWEN_MLP_MISMATCH,
+    "qwen_rmsnorm": QWEN_RMSNORM_MISMATCH,
+}
+QWEN_CORRUPT_GOLDEN = {
+    "qwen_gated_mlp": f"{QWEN_MLP_MISMATCH} stage=down",
+    "qwen_rmsnorm": f"{QWEN_RMSNORM_MISMATCH} channel=0 actual=",
+}
+QWEN_MLP_STAGES = dict.fromkeys(("gate", "up", "silu", "product", "down"), 64)
+QWEN_FIXTURE_WORDS = {"qwen_gated_mlp": 368, "qwen_rmsnorm": 6144}
+QWEN_COUNTS = {
+    "qwen_gated_mlp": {
+        "memory_commands": 13,
+        "matrix_commands": 3,
+        "vector_commands": 1,
+        "memory_progress": 26,
+        "matrix_progress": 9,
+        "vector_progress": 2,
+        "tlc_writes": 23,
+        "tlc_reads": 11,
+        "mu_writes": 11,
+        "mu_reads": 12,
+        "results": 320,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 192,
+        "kernel_simd_actions": 1012,
+    },
+    "qwen_rmsnorm": {
+        "memory_commands": 4,
+        "matrix_commands": 0,
+        "vector_commands": 1,
+        "memory_progress": 8,
+        "matrix_progress": 0,
+        "vector_progress": 2,
+        "tlc_writes": 392,
+        "tlc_reads": 128,
+        "mu_writes": 128,
+        "mu_reads": 264,
+        "results": 2048,
+        "predictions": 0,
+        "resets": 0,
+        "matrix_elements": 0,
+        "kernel_simd_actions": 2058,
+    },
+}
 MNIST_SAMPLES = 16
 MNIST_CLASSES = 10
 MNIST_WORDS = 4896
@@ -139,7 +188,7 @@ def source_list(rtl_root, filelist):
 
 
 def positive_counts(content, marker, mismatch, expected):
-    lines = [line for line in content.splitlines() if line.startswith(marker)]
+    lines = re.findall(rf"^{re.escape(marker)}[^\r\n]*", content, re.M)
     if len(lines) != 1 or not lines[0].endswith(" PASS") or mismatch in content:
         raise ValueError("Expected one passing end-to-end RESULT line")
     counts = {key: int(value) for key, value in re.findall(r"(\w+)=(\d+)", lines[0])}
@@ -199,6 +248,10 @@ def main():
     parser.add_argument("--rtl-root", type=Path, default=ROOT / ".deps/controller_rtl")
     parser.add_argument("--rtl-revision", help="Require a clean RTL checkout at this commit")
     parser.add_argument("--mnist-fixture", type=Path, help="Add the MNIST MLP regression cases")
+    parser.add_argument("--qwen-fixture", type=Path, help="Add the Qwen gated MLP cases")
+    parser.add_argument("--qwen-rmsnorm-fixture", type=Path, help="Add the Qwen RMSNorm cases")
+    parser.add_argument("--qwen-only", action="store_true", help="Run only selected Qwen cases")
+    parser.add_argument("--gzip-logs", action="store_true", help="Compress simulation check logs")
     parser.add_argument("--inputs", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=float, default=1200, help="Seconds per VCS invocation")
@@ -208,6 +261,20 @@ def main():
     full = args.suite == "accelerator"
     if args.mnist_fixture and not full:
         parser.error("--mnist-fixture requires --suite accelerator")
+    qwen_inputs = {
+        scenario: (plusarg, path.resolve())
+        for scenario, plusarg, path in (
+            ("qwen_gated_mlp", "qwen_fixture", args.qwen_fixture),
+            ("qwen_rmsnorm", "qwen_rmsnorm_fixture", args.qwen_rmsnorm_fixture),
+        )
+        if path is not None
+    }
+    if qwen_inputs and not full:
+        parser.error("Qwen fixtures require --suite accelerator")
+    if args.qwen_only and (not qwen_inputs or args.mnist_fixture):
+        parser.error(
+            "--qwen-only requires a Qwen fixture and cannot be combined with --mnist-fixture"
+        )
     fixture = "accelerator_e2e" if full else "matrix_memory_e2e"
     top = f"{fixture}_tb" if full else TOP
     marker = ACCELERATOR_RESULT if full else RESULT
@@ -280,6 +347,21 @@ def main():
                 ),
             )
         )
+    if args.qwen_only:
+        cases.clear()
+    for scenario, (plusarg, path) in qwen_inputs.items():
+        flags = [f"+scenario={scenario}", f"+{plusarg}={path}"]
+        cases.extend(
+            (
+                (scenario, flags, marker + f"case={scenario} ", QWEN_COUNTS[scenario]),
+                (
+                    f"{scenario}_corrupt_golden",
+                    [*flags, "+corrupt_expected=1"],
+                    QWEN_CORRUPT_GOLDEN[scenario],
+                    None,
+                ),
+            )
+        )
     out = (args.out or ROOT / f"build/{fixture}").resolve()
     inputs = (args.inputs or ROOT / f"build/{fixture}-inputs").resolve()
     generated = inputs / "generated"
@@ -327,8 +409,15 @@ def main():
             "log": log.name,
         }
         report["checks"].append(entry)
-        print(f"{name}: exit {exit_code}; {log}", flush=True)
-        return entry, log.read_text(errors="replace")
+        content = log.read_text(errors="replace")
+        if args.gzip_logs:
+            compressed = log.with_suffix(".log.gz")
+            with log.open("rb") as source, gzip.open(compressed, "wb", compresslevel=3) as target:
+                shutil.copyfileobj(source, target)
+            entry["log"] = compressed.name
+            log.unlink()
+        print(f"{name}: exit {exit_code}; {out / entry['log']}", flush=True)
+        return entry, content
 
     code = 1
     try:
@@ -354,6 +443,20 @@ def main():
             report["mnist_fixture_sha256"] = hashlib.sha256(fixture_data).hexdigest()
             report["mnist_expected_correct"] = mnist_correct
             report["mnist_samples"] = MNIST_SAMPLES
+        for scenario, (_, path) in qwen_inputs.items():
+            fixture_data = path.read_bytes()
+            words = fixture_data.split()
+            word_count = QWEN_FIXTURE_WORDS[scenario]
+            if len(words) != word_count or any(
+                not re.fullmatch(rb"[0-9a-fA-F]{8}", word) for word in words
+            ):
+                raise ValueError(
+                    f"{scenario} fixture must contain {word_count} eight-digit hex words"
+                )
+            report[scenario + "_fixture"] = {
+                "sha256": hashlib.sha256(fixture_data).hexdigest(),
+                "words": len(words),
+            }
         if args.rtl_revision or not args.prepare_only:
             report["rtl_revision"], report["rtl_dirty"] = controller_dependency(
                 rtl_root, args.rtl_revision
@@ -425,8 +528,11 @@ def main():
                 ROOT / "tb/accelerator_axi_host.svh",
                 ROOT / "tb/mnist_fixture.svh",
                 ROOT / "tb/odd_int4_fixture.svh",
+                ROOT / "tb/qwen_gated_mlp_fixture.svh",
+                ROOT / "tb/qwen_rmsnorm_fixture.svh",
                 ROOT / "tb/vector_kernel_fixture.svh",
                 ROOT / "firmware/vector/dispatch.S",
+                ROOT / "firmware/vector/qwen_rmsnorm.S",
             ]
         sources = [
             *ibex_sources,
@@ -547,10 +653,62 @@ def main():
                     case_mismatch = {
                         "mnist_classifier": MNIST_MISMATCH,
                         "vector_kernel": VECTOR_KERNEL_MISMATCH,
+                        **QWEN_MISMATCHES,
                     }.get(name, mismatch)
                     entry["observed_counts"] = positive_counts(
                         content, case_marker, case_mismatch, expected
                     )
+                    if name == "qwen_gated_mlp":
+                        stages = re.findall(
+                            r"^QWEN_GATED_MLP_STAGE stage=(\w+) elements=(\d+)$", content, re.M
+                        )
+                        stage_elements = {stage: int(count) for stage, count in stages}
+                        if len(stages) != len(QWEN_MLP_STAGES) or stage_elements != QWEN_MLP_STAGES:
+                            raise ValueError(
+                                f"Qwen stage counts: expected {QWEN_MLP_STAGES}, got {stages}"
+                            )
+                        errors = re.findall(
+                            r"^QWEN_GATED_MLP_ERROR stage=(\w+) max_abs=(\S+) max_ulps=(\d+)$",
+                            content,
+                            re.M,
+                        )
+                        max_errors = {
+                            stage: {"max_abs": float(error), "max_ulps": int(ulps)}
+                            for stage, error, ulps in errors
+                        }
+                        if (
+                            len(errors) != len(QWEN_MLP_STAGES)
+                            or max_errors.keys() != QWEN_MLP_STAGES.keys()
+                            or any(
+                                not math.isfinite(error["max_abs"]) or error["max_abs"] < 0
+                                for error in max_errors.values()
+                            )
+                        ):
+                            raise ValueError(f"Invalid Qwen stage maximum errors: {errors}")
+                        entry["stage_elements"] = stage_elements
+                        entry["stage_errors"] = max_errors
+                    if name == "qwen_rmsnorm":
+                        results = re.findall(
+                            r"^QWEN_RMSNORM_RESULTS channels=(\d+) max_abs=(\S+) "
+                            r"max_rel=(\S+) bitwise_differences=(\d+)$",
+                            content,
+                            re.M,
+                        )
+                        if len(results) != 1:
+                            raise ValueError("Expected one QWEN_RMSNORM_RESULTS line")
+                        channels, max_abs, max_rel, differing_bits = results[0]
+                        errors = (float(max_abs), float(max_rel))
+                        if (
+                            int(channels) != expected["results"]
+                            or int(differing_bits) > int(channels)
+                            or any(not math.isfinite(error) or error < 0 for error in errors)
+                        ):
+                            raise ValueError(f"Invalid RMSNorm results: {results[0]}")
+                        entry["rmsnorm_errors"] = {
+                            "max_abs": errors[0],
+                            "max_rel": errors[1],
+                            "differing_bits": int(differing_bits),
+                        }
                     if name == "axi_classifier":
                         matches = re.findall(
                             r"^AXI_HOST writes=(\d+) reads=(\d+) aw_first=(\d+) "

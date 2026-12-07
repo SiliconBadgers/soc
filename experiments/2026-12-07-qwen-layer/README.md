@@ -1,0 +1,61 @@
+# Qwen3.5-2B layer regression
+
+The system bench runs the first decoder block's post-attention RMSNorm at its
+native width and an 8-channel tile of its gated MLP. Both jobs boot the
+controller and Vector Ibex firmware and read their results back through HBM.
+
+- **RMSNorm** uses token 0 of an eight-token prefill. It consumes all 2,048
+  channels of the post-attention residual, computes one inverse RMS, and applies
+  the learned scale. The golden output is the actual llama.cpp
+  `attn_post_norm-0` tensor. Fixture generation independently evaluates
+  `(x / sqrt(mean(x*x) + 1e-6)) * (1 + w)` with the original checkpoint weight.
+- **Gated MLP** uses the normalized activations of all eight tokens. It selects
+  the first eight input, intermediate and output channels of the real gate,
+  up and down weights. Matrix computes both input projections. Vector evaluates
+  `gate / (1 + exp(-gate))`, multiplies by the up projection and requantizes.
+  Matrix then computes the down projection. The software oracle uses the same
+  tile, INT8 quantization, Matrix rounding and operation ordering. The generator
+  also compares the quantized result to a floating-point calculation on the
+  same tile. The full checkpoint MLP is 2,048 → 6,144 → 2,048.
+
+## Reproduce
+
+Use the SoC and RTL `codex/full-accelerator` checkouts and the
+[CAE simulation prerequisites](../../docs/integration/accelerator.md#run-on-cae).
+For the software capture, use the QwenProfiling CPU build of llama.cpp at
+`308883b335798865e73f8fee0d9a5fbfa13c8480`. The input checkpoint is
+`Qwen3.5-2B-BF16.gguf` (SHA-256
+`dc11be2ca4519954a3e4b013ef59497b5522209987d67891851113eda89619f1`).
+The RMSNorm fixture also reads the original Hugging Face safetensors and
+adjacent `config.json` from Qwen3.5-2B revision
+`15852e8c16360a2fea060d615a32b45270f8a8fc`.
+
+From the SoC repository root, set `LLAMA_SRC` to the built llama.cpp checkout,
+`QWEN_GGUF` to the GGUF file, and `QWEN_SAFETENSORS` to the safetensors
+file containing `model.language_model.layers.0.post_attention_layernorm.weight`.
+Use a Python environment with NumPy for fixture generation.
+
+```sh
+out=build/qwen_layer
+mkdir -p "$out"
+c++ -std=c++17 -O2 scripts/capture_qwen_layer.cpp \
+  -I"$LLAMA_SRC/include" -I"$LLAMA_SRC/ggml/include" \
+  -L"$LLAMA_SRC/build/bin" -Wl,-rpath,"$LLAMA_SRC/build/bin" \
+  -lllama -lggml -lggml-base -o "$out/capture"
+"$out/capture" "$QWEN_GGUF" "$out"
+python3 scripts/qwen_layer_fixture.py "$QWEN_GGUF" "$out/attn_post_norm-0.f32" \
+  "$out/qwen_gated_mlp.hex" > "$out/fixture.json"
+python3 scripts/qwen_rmsnorm_fixture.py --checkpoint "$QWEN_SAFETENSORS" \
+  --capture "$out" --out "$out/qwen_rmsnorm.hex"
+python3 scripts/check_vector_rom.py
+make accelerator-e2e-cae ACCELERATOR_E2E_ARGS="--rtl-root ../SiliconBadgers-rtl-full \
+  --host YOUR_NETID@best-linux.cae.wisc.edu --qwen-only --gzip-logs \
+  --qwen-fixture $out/qwen_gated_mlp.hex --qwen-rmsnorm-fixture $out/qwen_rmsnorm.hex"
+```
+
+The focused suite runs both workloads and their corrupt-reference controls.
+Each positive case must check every output and the required command counts.
+The negative MLP case changes a down-projection result, and the negative
+RMSNorm case changes channel 0. The runner requires the corresponding mismatch
+diagnostic and a failing simulator exit. The CAE launcher copies logs and the
+run summary into the workspace.

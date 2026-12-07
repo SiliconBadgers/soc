@@ -47,13 +47,33 @@ def main():
     parser.add_argument("--cae-uv", type=Path, help="Stage this Linux x86-64 uv binary for Matrix")
     parser.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1, help="Concurrent suites")
     parser.add_argument("--mnist-fixture", type=Path, help="Add the MNIST MLP regression cases")
+    parser.add_argument("--qwen-fixture", type=Path, help="Add the Qwen gated MLP cases")
+    parser.add_argument("--qwen-rmsnorm-fixture", type=Path, help="Add the Qwen RMSNorm cases")
+    parser.add_argument("--qwen-only", action="store_true", help="Run only selected Qwen cases")
+    parser.add_argument("--gzip-logs", action="store_true", help="Compress simulation check logs")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--timeout", type=int, default=900, help="seconds per VCS build or run")
     args = parser.parse_args()
     if not args.host or args.host.startswith("-") or args.timeout <= 0:
         parser.error("set --host or RTL_CAE_HOST to your CAE login and use a positive timeout")
-    if args.mnist_fixture and (args.suite != "accelerator" or not args.mnist_fixture.is_file()):
-        parser.error("--mnist-fixture requires an existing file and --suite accelerator")
+    fixtures = {
+        flag: path
+        for flag, path in (
+            ("--mnist-fixture", args.mnist_fixture),
+            ("--qwen-fixture", args.qwen_fixture),
+            ("--qwen-rmsnorm-fixture", args.qwen_rmsnorm_fixture),
+        )
+        if path is not None
+    }
+    for flag, path in fixtures.items():
+        if args.suite != "accelerator" or not path.is_file():
+            parser.error(f"{flag} requires an existing file and --suite accelerator")
+    if args.qwen_only and (
+        args.components
+        or args.mnist_fixture
+        or not (args.qwen_fixture or args.qwen_rmsnorm_fixture)
+    ):
+        parser.error("--qwen-only requires a Qwen fixture without --components or --mnist-fixture")
     if args.components and args.suite != "accelerator":
         parser.error("--components requires --suite accelerator")
     if args.jobs != 1 and not args.components:
@@ -70,6 +90,10 @@ def main():
     suite_args = ["--suite", args.suite]
     if args.rtl_revision:
         suite_args += ["--rtl-revision", args.rtl_revision]
+    if args.qwen_only:
+        suite_args.append("--qwen-only")
+    if args.gzip_logs:
+        suite_args.append("--gzip-logs")
     with tempfile.TemporaryDirectory(prefix="matrix-e2e-") as temp:
         temp = Path(temp)
         snapshot = temp / "src"
@@ -102,10 +126,15 @@ def main():
                 raise ValueError(f"Unexpected CAE scratch path {scratch!r}")
             destination = output.resolve() / Path(scratch).name
             destination.mkdir(parents=True)
-            if args.mnist_fixture:
-                inputs.mkdir()
-                fixture = inputs / "mnist-fixture"
-                shutil.copy2(args.mnist_fixture, fixture)
+            inputs.mkdir()
+            prepare_fixtures = []
+            staged_fixtures = []
+            for flag, path in fixtures.items():
+                filename = flag.removeprefix("--") + ".hex"
+                local_fixture = inputs / filename
+                shutil.copy2(path, local_fixture)
+                prepare_fixtures.extend([flag, local_fixture])
+                staged_fixtures.extend([flag, f"../inputs/{filename}"])
             subprocess.run(
                 [
                     sys.executable,
@@ -118,7 +147,7 @@ def main():
                     "--out",
                     destination / "preparation",
                     *suite_args,
-                    *(["--mnist-fixture", fixture] if args.mnist_fixture else []),
+                    *prepare_fixtures,
                 ],
                 check=True,
             )
@@ -128,8 +157,7 @@ def main():
             deps = snapshot / "soc/.deps"
             deps.mkdir(exist_ok=True)
             stage_checkout(ROOT / ".deps/ibex", deps / "ibex")
-            if args.mnist_fixture:
-                suite_args += ["--mnist-fixture", "../inputs/mnist-fixture"]
+            suite_args.extend(staged_fixtures)
             shutil.move(inputs, snapshot / "inputs")
             if args.cae_uv:
                 shutil.copy2(args.cae_uv, snapshot / "uv")
@@ -193,6 +221,7 @@ def main():
                     "--exclude=*.daidir/",
                     "--include=*/",
                     "--include=*.log",
+                    "--include=*.log.gz",
                     "--include=*.json",
                     "--include=*.md",
                     "--include=*.elapsed",

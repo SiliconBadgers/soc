@@ -36,6 +36,8 @@ def main():
     sources = [
         ROOT / "firmware/controller" / name for name in (f"{args.fixture}.c", "start.S", "link.ld")
     ]
+    if args.fixture == "accelerator_e2e":
+        sources.append(ROOT / "firmware/controller/qwen_rmsnorm.h")
     elf = output / "firmware.elf"
     binary = output / "firmware.bin"
     commands = [

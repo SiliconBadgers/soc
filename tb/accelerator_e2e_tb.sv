@@ -21,7 +21,9 @@ module accelerator_e2e_tb;
     OddInt4,
     MnistMlp,
     VectorKernel,
-    VectorKernelFault
+    VectorKernelFault,
+    QwenGatedMlp,
+    QwenRmsnorm
   } scenario_t;
   typedef logic [COMMAND_WIDTH-1:0] command_t;
 
@@ -114,8 +116,12 @@ module accelerator_e2e_tb;
 
   `include "vector_kernel_fixture.svh"
 
+  `include "qwen_gated_mlp_fixture.svh"
+
+  `include "qwen_rmsnorm_fixture.svh"
+
   function automatic bit numeric_case();
-    return scenario inside {Classifier, OddInt4, MnistMlp, VectorKernel};
+    return scenario inside {Classifier, OddInt4, MnistMlp, VectorKernel, QwenGatedMlp, QwenRmsnorm};
   endfunction
 
   function automatic command_t transfer_record(
@@ -161,6 +167,8 @@ module accelerator_e2e_tb;
   function automatic command_t expected_record(input int queue, input int index);
     case (scenario)
       MnistMlp: return mnist_expected_record(queue, index);
+      QwenGatedMlp: return qwen_expected_record(queue, index);
+      QwenRmsnorm: return norm_expected_record(queue, index);
       VectorKernel: return kernel_expected_record(queue, index);
       VectorKernelFault: return vector_run_record(SRAM_A, SRAM_RESULT, 0, 0);
       MatrixFault: return matrix_record(0, 0, 0);
@@ -206,6 +214,8 @@ module accelerator_e2e_tb;
   function automatic int expected_commands(input int queue);
     if (!numeric_case()) return int'(queue == failed_queue);
     if (scenario == MnistMlp) return mnist_expected_commands(queue);
+    if (scenario == QwenGatedMlp) return qwen_expected_commands(queue);
+    if (scenario == QwenRmsnorm) return norm_expected_commands(queue);
     case (queue)
       MEMORY_QUEUE: return 6;
       MATRIX_QUEUE: return int'(scenario != VectorKernel);
@@ -223,6 +233,14 @@ module accelerator_e2e_tb;
     end
     if (scenario == VectorKernel) begin
       check_kernel_dependencies(queue, index);
+      return;
+    end
+    if (scenario == QwenGatedMlp) begin
+      check_qwen_dependencies(queue, index);
+      return;
+    end
+    if (scenario == QwenRmsnorm) begin
+      norm_check_dependency(queue, index);
       return;
     end
     case (queue)
@@ -244,6 +262,8 @@ module accelerator_e2e_tb;
 
   function automatic int unsigned expected_progress(input int queue);
     if (scenario == MnistMlp) return mnist_expected_progress(queue);
+    if (scenario == QwenGatedMlp) return qwen_expected_progress(queue);
+    if (scenario == QwenRmsnorm) return norm_expected_progress(queue);
     case (queue)
       MEMORY_QUEUE: return 12;
       MATRIX_QUEUE: return scenario == VectorKernel ? 0 : 3;
@@ -288,6 +308,8 @@ module accelerator_e2e_tb;
         int unsigned output_words;
         case (scenario)
           MnistMlp: output_words = MNIST_HBM_WRITES;
+          QwenGatedMlp: output_words = QWEN_HBM_WRITES;
+          QwenRmsnorm: output_words = NORM_HBM_WRITES;
           VectorKernel: output_words = 2 * WORDS_PER_ROW;
           default: output_words = WORDS_PER_ROW;
         endcase
@@ -349,6 +371,14 @@ module accelerator_e2e_tb;
   endtask
 
   task automatic seed_hbm();
+    if (scenario == QwenGatedMlp) begin
+      seed_qwen_hbm();
+      return;
+    end
+    if (scenario == QwenRmsnorm) begin
+      norm_seed_inputs();
+      return;
+    end
     if (scenario == MnistMlp) begin
       seed_mnist_hbm();
       return;
@@ -384,6 +414,14 @@ module accelerator_e2e_tb;
 
   task automatic check_output();
     int logits[ROWS][COLS];
+    if (scenario == QwenGatedMlp) begin
+      check_qwen_output();
+      return;
+    end
+    if (scenario == QwenRmsnorm) begin
+      norm_check_output();
+      return;
+    end
     if (scenario == MnistMlp) begin
       check_mnist_output();
       return;
@@ -507,6 +545,7 @@ module accelerator_e2e_tb;
     string firmware_path;
     int unsigned image_words;
     int unsigned expected_hbm_reads, expected_hbm_writes, expected_host_writes, expected_host_reads;
+    int cycle_limit;
     if (!$value$plusargs("scenario=%s", scenario_name)) scenario_name = "classifier";
     case (scenario_name)
       "classifier":          scenario = Classifier;
@@ -526,12 +565,16 @@ module accelerator_e2e_tb;
       "mnist_mlp":           scenario = MnistMlp;
       "vector_kernel":       scenario = VectorKernel;
       "vector_kernel_fault": scenario = VectorKernelFault;
+      "qwen_gated_mlp":      scenario = QwenGatedMlp;
+      "qwen_rmsnorm":        scenario = QwenRmsnorm;
       default:               $fatal(1, "Unknown accelerator scenario %s", scenario_name);
     endcase
     failed_queue = scenario == MatrixFault ? MATRIX_QUEUE :
                    scenario inside {VectorFault, VectorKernelFault} ? VECTOR_QUEUE : MEMORY_QUEUE;
     if (!$value$plusargs("corrupt_expected=%d", corrupt_expected)) corrupt_expected = 0;
     if (scenario == MnistMlp) read_mnist_mlp_fixture();
+    if (scenario == QwenGatedMlp) read_qwen_fixture();
+    if (scenario == QwenRmsnorm) norm_read_fixture();
     if (!$value$plusargs(
         "firmware=%s", firmware_path
       ) || !$value$plusargs(
@@ -553,9 +596,12 @@ module accelerator_e2e_tb;
     check_csr('h000, 1);
     start_job();
     if (reset_restart) restart_during_vector();
-    for (
-      int cycle = 0; cycle < (scenario inside {MnistMlp, VectorKernel} ? 200000 : 30000); cycle++
-    ) begin
+    case (scenario)
+      MnistMlp, VectorKernel, QwenGatedMlp: cycle_limit = 200000;
+      QwenRmsnorm: cycle_limit = 350000;
+      default: cycle_limit = 30000;
+    endcase
+    for (int cycle = 0; cycle < cycle_limit; cycle++) begin
       @(negedge clk);
       if (done === 1'b1 || fault === 1'b1) break;
     end
@@ -587,6 +633,16 @@ module accelerator_e2e_tb;
       expected_hbm_writes  = MNIST_HBM_WRITES;
       expected_host_writes = MNIST_HOST_WRITES;
       expected_host_reads  = MNIST_HBM_WRITES;
+    end else if (scenario == QwenGatedMlp) begin
+      expected_hbm_reads   = QWEN_HBM_READS;
+      expected_hbm_writes  = QWEN_HBM_WRITES;
+      expected_host_writes = QWEN_HOST_WRITES;
+      expected_host_reads  = QWEN_HBM_WRITES;
+    end else if (scenario == QwenRmsnorm) begin
+      expected_hbm_reads   = NORM_HBM_READS;
+      expected_hbm_writes  = NORM_HBM_WRITES;
+      expected_host_writes = NORM_HOST_WRITES;
+      expected_host_reads  = NORM_HBM_WRITES;
     end else if (scenario == VectorKernel) begin
       expected_hbm_reads   = 4 * WORDS_PER_ROW;
       expected_hbm_writes  = 2 * WORDS_PER_ROW;
@@ -616,10 +672,22 @@ module accelerator_e2e_tb;
     if (numeric_case()) begin
       int predictions = 0;
       int matrix_elements = ROWS * COLS;
+      int results = expected_host_reads * LOGITS_PER_WORD;
+      int simd_actions = kernel_simd_actions;
       case (scenario)
         Classifier: predictions = ROWS;
         OddInt4: matrix_elements = ODD_ROWS * ODD_COLS;
         VectorKernel: matrix_elements = 0;
+        QwenGatedMlp: begin
+          matrix_elements = 3 * ROWS * COLS;
+          results = QWEN_RESULTS;
+          simd_actions = qwen_simd_actions;
+        end
+        QwenRmsnorm: begin
+          matrix_elements = 0;
+          results = NORM_RESULTS;
+          simd_actions = norm_simd_actions;
+        end
         MnistMlp: begin
           predictions = MNIST_SAMPLES;
           matrix_elements = MNIST_MATRIX_ELEMENTS;
@@ -633,8 +701,8 @@ module accelerator_e2e_tb;
                  scenario_name, commands[MEMORY_QUEUE], commands[MATRIX_QUEUE],
                  commands[VECTOR_QUEUE], progress[MEMORY_QUEUE], progress[MATRIX_QUEUE],
                  progress[VECTOR_QUEUE], u_hbm.tlc_writes, u_hbm.tlc_reads, u_hbm.mu_hbm_writes,
-                 u_hbm.mu_hbm_reads, expected_host_reads * LOGITS_PER_WORD, predictions,
-                 reset_restart, matrix_elements, kernel_simd_actions);
+                 u_hbm.mu_hbm_reads, results, predictions, reset_restart, matrix_elements,
+                 simd_actions);
     end else begin
       $display({"RESULT accelerator_e2e case=%s fault_queue=%0d memory_commands=%0d ",
                 "matrix_commands=%0d vector_commands=%0d memory_progress=%0d matrix_progress=%0d ",
