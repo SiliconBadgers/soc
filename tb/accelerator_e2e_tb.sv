@@ -19,7 +19,9 @@ module accelerator_e2e_tb;
     MemoryFault,
     HbmFault,
     OddInt4,
-    MnistMlp
+    MnistMlp,
+    VectorKernel,
+    VectorKernelFault
   } scenario_t;
   typedef logic [COMMAND_WIDTH-1:0] command_t;
 
@@ -110,8 +112,10 @@ module accelerator_e2e_tb;
 
   `include "mnist_fixture.svh"
 
+  `include "vector_kernel_fixture.svh"
+
   function automatic bit numeric_case();
-    return scenario inside {Classifier, OddInt4, MnistMlp};
+    return scenario inside {Classifier, OddInt4, MnistMlp, VectorKernel};
   endfunction
 
   function automatic command_t transfer_record(
@@ -157,6 +161,8 @@ module accelerator_e2e_tb;
   function automatic command_t expected_record(input int queue, input int index);
     case (scenario)
       MnistMlp: return mnist_expected_record(queue, index);
+      VectorKernel: return kernel_expected_record(queue, index);
+      VectorKernelFault: return vector_run_record(SRAM_A, SRAM_RESULT, 0, 0);
       MatrixFault: return matrix_record(0, 0, 0);
       VectorFault: return vector_record(255, SRAM_A, SRAM_ZERO, SRAM_RESULT, 0, 0);
       MemoryFault: return transfer_record(0, HBM_A, SRAM_A, 0);
@@ -202,7 +208,7 @@ module accelerator_e2e_tb;
     if (scenario == MnistMlp) return mnist_expected_commands(queue);
     case (queue)
       MEMORY_QUEUE: return 6;
-      MATRIX_QUEUE: return 1;
+      MATRIX_QUEUE: return int'(scenario != VectorKernel);
       VECTOR_QUEUE: return 2;
       default: return 0;
     endcase
@@ -213,6 +219,10 @@ module accelerator_e2e_tb;
   task automatic check_dependencies(input int queue, input int index);
     if (scenario == MnistMlp) begin
       check_mnist_dependencies(queue, index);
+      return;
+    end
+    if (scenario == VectorKernel) begin
+      check_kernel_dependencies(queue, index);
       return;
     end
     case (queue)
@@ -236,7 +246,7 @@ module accelerator_e2e_tb;
     if (scenario == MnistMlp) return mnist_expected_progress(queue);
     case (queue)
       MEMORY_QUEUE: return 12;
-      MATRIX_QUEUE: return 3;
+      MATRIX_QUEUE: return scenario == VectorKernel ? 0 : 3;
       VECTOR_QUEUE: return 4;
       default: return 0;
     endcase
@@ -276,7 +286,11 @@ module accelerator_e2e_tb;
       end
       if (done) begin
         int unsigned output_words;
-        output_words = scenario == MnistMlp ? MNIST_HBM_WRITES : WORDS_PER_ROW;
+        case (scenario)
+          MnistMlp: output_words = MNIST_HBM_WRITES;
+          VectorKernel: output_words = 2 * WORDS_PER_ROW;
+          default: output_words = WORDS_PER_ROW;
+        endcase
         if (!numeric_case() || engine_idle !== '1 || u_hbm.mu_hbm_writes != output_words) begin
           $fatal(1, "Controller finished before all commands drained and results reached HBM");
         end
@@ -339,6 +353,10 @@ module accelerator_e2e_tb;
       seed_mnist_hbm();
       return;
     end
+    if (scenario == VectorKernel) begin
+      seed_kernel_hbm();
+      return;
+    end
     if (numeric_case()) begin
       hbm_word_t features, weights;
       if (scenario == OddInt4) begin
@@ -368,6 +386,11 @@ module accelerator_e2e_tb;
     int logits[ROWS][COLS];
     if (scenario == MnistMlp) begin
       check_mnist_output();
+      return;
+    end
+    if (scenario == VectorKernel) begin
+      check_kernel_output(HBM_INTERMEDIATE, 1);
+      check_kernel_output(HBM_RESULT, 2);
       return;
     end
     for (int word_idx = 0; word_idx < WORDS_PER_ROW; word_idx++) begin
@@ -486,7 +509,7 @@ module accelerator_e2e_tb;
     int unsigned expected_hbm_reads, expected_hbm_writes, expected_host_writes, expected_host_reads;
     if (!$value$plusargs("scenario=%s", scenario_name)) scenario_name = "classifier";
     case (scenario_name)
-      "classifier":   scenario = Classifier;
+      "classifier":          scenario = Classifier;
       "axi_classifier": begin
         scenario = Classifier;
         axi_host = 1;
@@ -495,16 +518,18 @@ module accelerator_e2e_tb;
         scenario = Classifier;
         reset_restart = 1;
       end
-      "matrix_fault": scenario = MatrixFault;
-      "vector_fault": scenario = VectorFault;
-      "memory_fault": scenario = MemoryFault;
-      "hbm_fault":    scenario = HbmFault;
-      "odd_int4":     scenario = OddInt4;
-      "mnist_mlp":    scenario = MnistMlp;
-      default:        $fatal(1, "Unknown accelerator scenario %s", scenario_name);
+      "matrix_fault":        scenario = MatrixFault;
+      "vector_fault":        scenario = VectorFault;
+      "memory_fault":        scenario = MemoryFault;
+      "hbm_fault":           scenario = HbmFault;
+      "odd_int4":            scenario = OddInt4;
+      "mnist_mlp":           scenario = MnistMlp;
+      "vector_kernel":       scenario = VectorKernel;
+      "vector_kernel_fault": scenario = VectorKernelFault;
+      default:               $fatal(1, "Unknown accelerator scenario %s", scenario_name);
     endcase
     failed_queue = scenario == MatrixFault ? MATRIX_QUEUE :
-                   scenario == VectorFault ? VECTOR_QUEUE : MEMORY_QUEUE;
+                   scenario inside {VectorFault, VectorKernelFault} ? VECTOR_QUEUE : MEMORY_QUEUE;
     if (!$value$plusargs("corrupt_expected=%d", corrupt_expected)) corrupt_expected = 0;
     if (scenario == MnistMlp) read_mnist_mlp_fixture();
     if (!$value$plusargs(
@@ -528,7 +553,9 @@ module accelerator_e2e_tb;
     check_csr('h000, 1);
     start_job();
     if (reset_restart) restart_during_vector();
-    for (int cycle = 0; cycle < (scenario == MnistMlp ? 200000 : 30000); cycle++) begin
+    for (
+      int cycle = 0; cycle < (scenario inside {MnistMlp, VectorKernel} ? 200000 : 30000); cycle++
+    ) begin
       @(negedge clk);
       if (done === 1'b1 || fault === 1'b1) break;
     end
@@ -560,6 +587,11 @@ module accelerator_e2e_tb;
       expected_hbm_writes  = MNIST_HBM_WRITES;
       expected_host_writes = MNIST_HOST_WRITES;
       expected_host_reads  = MNIST_HBM_WRITES;
+    end else if (scenario == VectorKernel) begin
+      expected_hbm_reads   = 4 * WORDS_PER_ROW;
+      expected_hbm_writes  = 2 * WORDS_PER_ROW;
+      expected_host_writes = 5 * WORDS_PER_ROW;
+      expected_host_reads  = 2 * WORDS_PER_ROW;
     end else begin
       if (numeric_case()) expected_hbm_reads = 4 * WORDS_PER_ROW + 1;
       else expected_hbm_reads = int'(scenario == HbmFault);
@@ -587,6 +619,7 @@ module accelerator_e2e_tb;
       case (scenario)
         Classifier: predictions = ROWS;
         OddInt4: matrix_elements = ODD_ROWS * ODD_COLS;
+        VectorKernel: matrix_elements = 0;
         MnistMlp: begin
           predictions = MNIST_SAMPLES;
           matrix_elements = MNIST_MATRIX_ELEMENTS;
@@ -596,12 +629,12 @@ module accelerator_e2e_tb;
       $display({"RESULT accelerator_e2e case=%s memory_commands=%0d matrix_commands=%0d ",
                 "vector_commands=%0d memory_progress=%0d matrix_progress=%0d vector_progress=%0d ",
                 "tlc_writes=%0d tlc_reads=%0d mu_writes=%0d mu_reads=%0d results=%0d ",
-                "predictions=%0d resets=%0d matrix_elements=%0d PASS"}, scenario_name,
-                 commands[MEMORY_QUEUE], commands[MATRIX_QUEUE], commands[VECTOR_QUEUE],
-                 progress[MEMORY_QUEUE], progress[MATRIX_QUEUE], progress[VECTOR_QUEUE],
-                 u_hbm.tlc_writes, u_hbm.tlc_reads, u_hbm.mu_hbm_writes, u_hbm.mu_hbm_reads,
-                 expected_host_reads * LOGITS_PER_WORD, predictions, reset_restart,
-                 matrix_elements);
+                "predictions=%0d resets=%0d matrix_elements=%0d kernel_simd_actions=%0d PASS"},
+                 scenario_name, commands[MEMORY_QUEUE], commands[MATRIX_QUEUE],
+                 commands[VECTOR_QUEUE], progress[MEMORY_QUEUE], progress[MATRIX_QUEUE],
+                 progress[VECTOR_QUEUE], u_hbm.tlc_writes, u_hbm.tlc_reads, u_hbm.mu_hbm_writes,
+                 u_hbm.mu_hbm_reads, expected_host_reads * LOGITS_PER_WORD, predictions,
+                 reset_restart, matrix_elements, kernel_simd_actions);
     end else begin
       $display({"RESULT accelerator_e2e case=%s fault_queue=%0d memory_commands=%0d ",
                 "matrix_commands=%0d vector_commands=%0d memory_progress=%0d matrix_progress=%0d ",

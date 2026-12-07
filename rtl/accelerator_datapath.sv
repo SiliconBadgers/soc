@@ -131,8 +131,16 @@ module accelerator_datapath
   logic row_valid, row_ready, row_idle, row_fault, dispatch_idle, dispatch_fault;
   logic [CommandWidth-1:0] row_command;
 
-  assign vector_idle_o  = dispatch_idle && row_idle;
-  assign vector_fault_o = dispatch_fault || row_fault;
+  logic kernel_active, action_valid, action_ready, action_wide, action_done, action_fault;
+  logic [1:0] action_kind, row_increment, kernel_increment;
+  logic [31:0] action_addr, action_instruction;
+  logic [ 2:0] action_reg;
+  logic [ 4:0] action_element;
+  logic [63:0] scalar_rdata;
+
+  assign vector_increment_o = row_increment + kernel_increment;
+  assign vector_idle_o = dispatch_idle && row_idle;
+  assign vector_fault_o = dispatch_fault || row_fault || action_fault;
 
   vector_dispatch #(
     .CommandWidth(CommandWidth),
@@ -146,11 +154,25 @@ module accelerator_datapath
     .row_valid_o(row_valid),
     .row_ready_i(row_ready),
     .row_o(row_command),
+    .kernel_active_o(kernel_active),
+    .kernel_increment_o(kernel_increment),
+    .action_valid_o(action_valid),
+    .action_ready_i(action_ready),
+    .action_kind_o(action_kind),
+    .action_addr_o(action_addr),
+    .action_reg_o(action_reg),
+    .action_element_o(action_element),
+    .action_wide_o(action_wide),
+    .action_instruction_o(action_instruction),
+    .action_done_i(action_done),
+    .action_fault_i(action_fault),
+    .scalar_rdata_i(scalar_rdata),
     .idle_o(dispatch_idle),
     .fault_o(dispatch_fault)
   );
 
   vector_unit #(
+    .EnableKernel(1),
     .CommandWidth(CommandWidth),
     .CounterWidth(CounterWidth)
   ) u_vector (
@@ -159,7 +181,19 @@ module accelerator_datapath
     .cmd_valid_i(row_valid),
     .cmd_ready_o(row_ready),
     .cmd_payload_i(row_command),
-    .milestone_inc_o(vector_increment_o),
+    .kernel_active_i(kernel_active),
+    .action_valid_i(action_valid),
+    .action_ready_o(action_ready),
+    .action_kind_i(action_kind),
+    .action_addr_i(action_addr),
+    .action_reg_i(action_reg),
+    .action_element_i(action_element),
+    .action_wide_i(action_wide),
+    .action_instruction_i(action_instruction),
+    .action_done_o(action_done),
+    .action_fault_o(action_fault),
+    .scalar_rdata_o(scalar_rdata),
+    .milestone_inc_o(row_increment),
     .idle_o(row_idle),
     .fault_o(row_fault),
     .vec_req_valid_o(vec_req_valid),

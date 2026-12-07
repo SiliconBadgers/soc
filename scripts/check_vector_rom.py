@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the Vector dispatcher firmware and compare it with the hardware ROM."""
 
+import argparse
 import re
 import subprocess
 import tempfile
@@ -10,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update", action="store_true", help="replace the hardware ROM contents")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         elf = Path(directory) / "dispatch.elf"
         binary = elf.with_suffix(".bin")
@@ -31,10 +35,21 @@ def main():
         )
         subprocess.run(["llvm-objcopy", "-O", "binary", elf, binary], check=True)
         image = binary.read_bytes()
-    rtl = (ROOT / "rtl/vector_dispatch.sv").read_text()
+    rtl_path = ROOT / "rtl/vector_dispatch.sv"
+    rtl = rtl_path.read_text()
     rom = re.search(r"\bROM\[(\d+)\]\s*=\s*'\{([^}]+)\};", rtl)
     if not rom:
         raise SystemExit("Vector dispatch ROM declaration missing")
+    if args.update:
+        words = [
+            int.from_bytes(image[offset : offset + 4], "little")
+            for offset in range(0, len(image), 4)
+        ]
+        entries = ",\n".join(f"    32'h{word:08x}" for word in words)
+        updated_rom = f"ROM[{len(words)}] = '{{\n{entries}\n  }};"
+        rtl_path.write_text(rtl[: rom.start()] + updated_rom + rtl[rom.end() :])
+        print(f"Updated the Vector dispatch ROM with {len(words)} RV32I instructions")
+        return
     words = re.findall(r"32'h([\da-fA-F]{8})\b", rom[2])
     if (
         len(words) != int(rom[1])

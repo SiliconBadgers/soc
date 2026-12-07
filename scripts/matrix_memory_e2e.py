@@ -22,6 +22,7 @@ MISMATCH = "MATRIX_MEMORY_E2E_MISMATCH"
 ACCELERATOR_RESULT = "RESULT accelerator_e2e "
 ACCELERATOR_MISMATCH = "ACCELERATOR_E2E_MISMATCH"
 MNIST_MISMATCH = "MNIST_MLP_MISMATCH"
+VECTOR_KERNEL_MISMATCH = "VECTOR_KERNEL_MISMATCH"
 MNIST_SAMPLES = 16
 MNIST_CLASSES = 10
 MNIST_WORDS = 4896
@@ -66,6 +67,23 @@ MNIST_COUNTS = {
     "predictions": MNIST_SAMPLES,
     "resets": 0,
     "matrix_elements": 672,
+}
+VECTOR_KERNEL_COUNTS = {
+    "memory_commands": 6,
+    "matrix_commands": 0,
+    "vector_commands": 2,
+    "memory_progress": 12,
+    "matrix_progress": 0,
+    "vector_progress": 4,
+    "tlc_writes": 40,
+    "tlc_reads": 16,
+    "mu_writes": 16,
+    "mu_reads": 32,
+    "results": 256,
+    "predictions": 0,
+    "resets": 0,
+    "matrix_elements": 0,
+    "kernel_simd_actions": 136,
 }
 FAULT_QUEUES = {"matrix_fault": 1, "vector_fault": 2, "memory_fault": 0, "hbm_fault": 0}
 
@@ -196,6 +214,24 @@ def main():
     mismatch = ACCELERATOR_MISMATCH if full else MISMATCH
     if full:
         cases = [
+            (
+                "vector_kernel",
+                ["+scenario=vector_kernel"],
+                marker + "case=vector_kernel ",
+                VECTOR_KERNEL_COUNTS,
+            ),
+            (
+                "vector_kernel_corrupt_golden",
+                ["+scenario=vector_kernel", "+corrupt_expected=1"],
+                f"{VECTOR_KERNEL_MISMATCH} run=2",
+                None,
+            ),
+            (
+                "vector_kernel_fault",
+                ["+scenario=vector_kernel_fault"],
+                marker + "case=vector_kernel_fault ",
+                fault_counts("vector_kernel_fault", 2),
+            ),
             (
                 "classifier",
                 ["+scenario=classifier"],
@@ -374,7 +410,11 @@ def main():
         if full:
             vector_list = vector_dir / "vec_simd.f"
             filelists.append(vector_list)
-            compute_sources += [*source_list(rtl_root, vector_list), vector_dir / "vector_unit.sv"]
+            compute_sources += [
+                *source_list(rtl_root, vector_list),
+                vector_dir / "vector_unit.sv",
+                vector_dir / "vector_kernel_engine.sv",
+            ]
             datapath_sources = [
                 ROOT / "rtl/vector_dispatch.sv",
                 ROOT / "rtl/accelerator_datapath.sv",
@@ -385,6 +425,7 @@ def main():
                 ROOT / "tb/accelerator_axi_host.svh",
                 ROOT / "tb/mnist_fixture.svh",
                 ROOT / "tb/odd_int4_fixture.svh",
+                ROOT / "tb/vector_kernel_fixture.svh",
                 ROOT / "firmware/vector/dispatch.S",
             ]
         sources = [
@@ -503,7 +544,10 @@ def main():
                 else:
                     if exit_code:
                         raise ValueError(f"Simulator exited {exit_code}")
-                    case_mismatch = MNIST_MISMATCH if name == "mnist_classifier" else mismatch
+                    case_mismatch = {
+                        "mnist_classifier": MNIST_MISMATCH,
+                        "vector_kernel": VECTOR_KERNEL_MISMATCH,
+                    }.get(name, mismatch)
                     entry["observed_counts"] = positive_counts(
                         content, case_marker, case_mismatch, expected
                     )

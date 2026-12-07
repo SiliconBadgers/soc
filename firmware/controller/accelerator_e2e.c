@@ -30,6 +30,8 @@ enum {
     HBM_FAULT = 4,
     ODD_INT4 = 5,
     MNIST_MLP = 6,
+    VECTOR_KERNEL = 7,
+    VECTOR_KERNEL_FAULT = 8,
     ODD_M = 5,
     ODD_N = 3,
     ODD_K = 7,
@@ -56,15 +58,24 @@ enum {
     [3] = SRAM_A, [4] = SRAM_B, [5] = SRAM_C,                                   \
     [8] = (m) | (CLASSES << 16), [9] = INPUTS | (1u << 18) | (1u << 19)
 
-#define VECTOR_WORDS(op, a, b, dst, memory_wait, matrix_wait, instr)          \
+#define VECTOR_HEADER(op, a, b, dst, memory_wait, matrix_wait)                 \
     [0] = ((uint32_t)(memory_wait) << 2) | 2u,                                \
     [1] = ((uint32_t)(memory_wait) >> 30) | ((uint32_t)(matrix_wait) << 2),   \
     [2] = ((uint32_t)(matrix_wait) >> 30) | ((uint32_t)(op) << 2) |           \
           ((uint32_t)(a) << 10),                                              \
     [3] = ((uint32_t)(a) >> 22) | ((uint32_t)(b) << 10),                      \
-    [4] = ((uint32_t)(b) >> 22) | ((uint32_t)(dst) << 10),                    \
+    [4] = ((uint32_t)(b) >> 22) | ((uint32_t)(dst) << 10)
+
+#define VECTOR_WORDS(op, a, b, dst, memory_wait, matrix_wait, instr)            \
+    VECTOR_HEADER(op, a, b, dst, memory_wait, matrix_wait),                     \
     [5] = ((uint32_t)(dst) >> 22) | ((uint32_t)(instr) << 11),                \
     [6] = (uint32_t)(instr) >> 21
+
+#define VECTOR_RUN_WORDS(a, b, c, dst, memory_wait, use_c)                     \
+    VECTOR_HEADER(3, a, b, dst, memory_wait, 0),                                \
+    [5] = (uint32_t)(dst) >> 22,                                               \
+    [6] = (uint32_t)(c) << 11,                                                  \
+    [7] = ((uint32_t)(c) >> 21) | ((uint32_t)(use_c) << 11)
 
 static const uint32_t loads[][COMMAND_WORDS] = {
     {TRANSFER_WORDS(0, HBM_A, SRAM_A_RAW, ROW_BYTES, 0, 0)},
@@ -104,6 +115,9 @@ static const uint32_t sub_bias[COMMAND_WORDS] = {
 static const uint32_t invalid_matrix[COMMAND_WORDS] = {GEMM_WORDS(0, 0, 0)};
 static const uint32_t invalid_vector[COMMAND_WORDS] = {
     VECTOR_WORDS(255, SRAM_A, SRAM_ZERO, SRAM_RESULT, 0, 0, 0),
+};
+static const uint32_t invalid_vector_run[COMMAND_WORDS] = {
+    VECTOR_RUN_WORDS(SRAM_A, SRAM_B, SRAM_C, SRAM_RESULT, 0, 0),
 };
 static const uint32_t invalid_memory[COMMAND_WORDS] = {
     TRANSFER_WORDS(0, HBM_A, SRAM_A, 0, 0, 0),
@@ -161,8 +175,8 @@ enum {
     MNIST_INPUTS_READY = 2 * (MNIST_HIDDEN_GROUPS + MNIST_BATCHES + 5),
 };
 
-static void mnist_transfer(uint32_t store, uint32_t hbm, uint32_t sram, uint32_t length,
-                           uint32_t matrix_wait, uint32_t vector_wait)
+static void submit_transfer(uint32_t store, uint32_t hbm, uint32_t sram, uint32_t length,
+                            uint32_t matrix_wait, uint32_t vector_wait)
 {
     const uint32_t record[COMMAND_WORDS] = {
         TRANSFER_WORDS(store, hbm, sram, length, matrix_wait, vector_wait),
@@ -172,7 +186,7 @@ static void mnist_transfer(uint32_t store, uint32_t hbm, uint32_t sram, uint32_t
 
 static void mnist_load(uint32_t address, uint32_t length)
 {
-    mnist_transfer(0, address, address, length, 0, 0);
+    submit_transfer(0, address, address, length, 0, 0);
 }
 
 static void mnist_matrix(uint32_t a, uint32_t b, uint32_t c, uint32_t n, uint32_t k,
@@ -214,6 +228,36 @@ static void finish_job(uint32_t memory, uint32_t matrix, uint32_t vector)
     controller_write32(CONTROLLER_BASE, CONTROLLER_FINISH_OFFSET, 1);
 }
 
+static void vector_kernel(void)
+{
+    enum {
+        HBM_INTERMEDIATE = 0x7000,
+        SRAM_INTERMEDIATE = 0x1000,
+        SRAM_RELOADED = 0x1200,
+        INPUTS_READY = 6,
+        RELOAD_READY = 10,
+        FIRST_VECTOR_DONE = 2,
+        SECOND_VECTOR_DONE = 4,
+    };
+    const uint32_t first[COMMAND_WORDS] = {
+        VECTOR_RUN_WORDS(SRAM_A, SRAM_B, SRAM_C, SRAM_INTERMEDIATE, INPUTS_READY, 1),
+    };
+    const uint32_t second[COMMAND_WORDS] = {
+        VECTOR_RUN_WORDS(SRAM_RELOADED, SRAM_B, SRAM_C, SRAM_RESULT, RELOAD_READY, 1),
+    };
+
+    submit(VECTOR_QUEUE, INPUTS_READY, 0, first);
+    submit(VECTOR_QUEUE, RELOAD_READY, 0, second);
+    submit_transfer(0, HBM_A, SRAM_A, ROW_BYTES, 0, 0);
+    submit_transfer(0, HBM_B, SRAM_B, ROW_BYTES, 0, 0);
+    submit_transfer(0, HBM_C, SRAM_C, ROW_BYTES, 0, 0);
+    // Round-trip the first output through HBM to a different SRAM row before reusing it.
+    submit_transfer(1, HBM_INTERMEDIATE, SRAM_INTERMEDIATE, ROW_BYTES, 0, FIRST_VECTOR_DONE);
+    submit_transfer(0, HBM_INTERMEDIATE, SRAM_RELOADED, ROW_BYTES, 0, 0);
+    submit_transfer(1, HBM_RESULT, SRAM_RESULT, ROW_BYTES, 0, SECOND_VECTOR_DONE);
+    finish_job(12, 0, SECOND_VECTOR_DONE);
+}
+
 static void mnist_mlp(void)
 {
     enum { CLEAR = 1u << 18, WRITE = 1u << 19, PACKED_INT8 = 4u << 22 };
@@ -231,9 +275,9 @@ static void mnist_mlp(void)
     mnist_load(MNIST_B2, MNIST_CLASS_GROUPS * ROW_BYTES);
     mnist_load(MNIST_SIGN_BITS, 3 * ROW_BYTES);
     // Matrix writes only the tile bytes. SIMD reads the full SRAM row.
-    mnist_transfer(0, MNIST_ZERO, MNIST_PREACTIVATIONS,
+    submit_transfer(0, MNIST_ZERO, MNIST_PREACTIVATIONS,
                    MNIST_BATCHES * MNIST_HIDDEN_GROUPS * ROW_BYTES, 0, 0);
-    mnist_transfer(0, MNIST_ZERO, MNIST_UNBIASED,
+    submit_transfer(0, MNIST_ZERO, MNIST_UNBIASED,
                    MNIST_BATCHES * MNIST_CLASS_GROUPS * ROW_BYTES, 0, 0);
 
     for (unsigned batch = 0; batch < MNIST_BATCHES; ++batch) {
@@ -261,8 +305,8 @@ static void mnist_mlp(void)
             mnist_alu(raw, MNIST_MASK, activation, matrix_done, SIMD_AND_U32);
             vector_done += 10;
 
-            mnist_transfer(1, raw, raw, MNIST_TILE_BYTES, matrix_done, 0);
-            mnist_transfer(1, activation, activation, MNIST_TILE_BYTES, matrix_done, vector_done);
+            submit_transfer(1, raw, raw, MNIST_TILE_BYTES, matrix_done, 0);
+            submit_transfer(1, activation, activation, MNIST_TILE_BYTES, matrix_done, vector_done);
             memory_done += 4;
         }
 
@@ -284,7 +328,7 @@ static void mnist_mlp(void)
             }
             mnist_vector(unbiased, MNIST_B2 + classes * ROW_BYTES, logits, matrix_done, 1, 0);
             vector_done += 2;
-            mnist_transfer(1, logits, logits, MNIST_LOGIT_BYTES, matrix_done, vector_done);
+            submit_transfer(1, logits, logits, MNIST_LOGIT_BYTES, matrix_done, vector_done);
             memory_done += 2;
         }
     }
@@ -301,10 +345,15 @@ int main(void)
         mnist_mlp();
         return 0;
     }
+    if (scenario == VECTOR_KERNEL) {
+        vector_kernel();
+        return 0;
+    }
     if (scenario != CLASSIFIER && scenario != ODD_INT4) {
         switch (scenario) {
         case MATRIX_FAULT: submit(matrix, 0, 0, invalid_matrix); break;
         case VECTOR_FAULT: submit(vector, 0, 0, invalid_vector); break;
+        case VECTOR_KERNEL_FAULT: submit(vector, 0, 0, invalid_vector_run); break;
         case MEMORY_FAULT: submit(memory, 0, 0, invalid_memory); break;
         case HBM_FAULT: submit(memory, 0, 0, loads[0]); break;
         }
