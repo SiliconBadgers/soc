@@ -32,6 +32,8 @@ controller and Vector Ibex firmware and read their results back through HBM.
 These results use SoC `386267f`, RTL `edb4e97` and CAE VCS
 `Y-2026.03_Full64`. The MLP issued 13 Memory, three Matrix and one Vector
 command. RMSNorm issued four Memory commands and one Vector command.
+The [split RTL regression](rtl-pr-validation.json) records a second run on the
+component PRs, including the branch revisions, checker output and exits.
 
 The Vector kernel accumulates four FP32 sums of squares and then reduces
 them pairwise. Against llama.cpp, 341 normalized values matched bit for bit,
