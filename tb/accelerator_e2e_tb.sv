@@ -670,10 +670,11 @@ module accelerator_e2e_tb;
                axi_reads, axi_aw_first, axi_w_first, axi_errors);
     end
     if (numeric_case()) begin
-      int predictions = 0;
-      int matrix_elements = ROWS * COLS;
-      int results = expected_host_reads * LOGITS_PER_WORD;
-      int simd_actions = kernel_simd_actions;
+      int predictions, matrix_elements, results, simd_actions;
+      predictions = 0;
+      matrix_elements = ROWS * COLS;
+      results = expected_host_reads * LOGITS_PER_WORD;
+      simd_actions = kernel_simd_actions;
       case (scenario)
         Classifier: predictions = ROWS;
         OddInt4: matrix_elements = ODD_ROWS * ODD_COLS;
